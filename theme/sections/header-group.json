@@ -70,8 +70,7 @@
     "header": {
       "type": "header",
       "settings": {
-        "menu": "main-menu",
-        "trustpilot_url": "https://uk.trustpilot.com/review/www.inatureltd.com"
+        "menu": "main-menu"
       }
     }
   },

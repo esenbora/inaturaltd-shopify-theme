@@ -264,15 +264,6 @@ body {
 }
 .icon-btn:hover { background: rgba(42, 45, 42, .06); }
 .icon-btn svg { width: 22px; height: 22px; display: block; }
-.header-trustpilot {
-  display: inline-flex; align-items: center; gap: 5px;
-  font-size: var(--fs-xs); font-weight: 600; letter-spacing: .02em;
-  color: var(--ink); white-space: nowrap;
-}
-.header-trustpilot__star { width: 16px; height: 16px; fill: #00B67A; flex-shrink: 0; }
-.header-trustpilot__score { color: #00B67A; font-weight: 700; }
-.header-trustpilot:hover { color: var(--primary-dark); }
-@media (max-width: 720px) { .header-trustpilot span:not(.header-trustpilot__score) { display: none; } }
 .icon-btn .count {
   position: absolute; top: 4px; right: 4px;
   background: var(--accent); color: #fff;
