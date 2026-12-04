@@ -70,7 +70,9 @@
         "disabled": false,
         "settings": {}
       }
-    }
+    },
+    "gf_enabled": false,
+    "gf_countdown": false
   },
   "presets": {
     "INature Default": {
