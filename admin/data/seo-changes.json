@@ -180,6 +180,22 @@
         "before": "A gentle lemon lip balm for children, made with natural oils and butters to soften and comfort little lips. 100% natural, ideal for pockets and bags.",
         "after": "Lip balm for kids with natural oils and butters to soften and comfort little lips. Naturally derived lemon scent, pocket-sized. Free UK delivery over £25."
       }
+    },
+    {
+      "id": "2026-12-03-incia-natural-remedy-for-insect-bites",
+      "handle": "incia-natural-remedy-for-insect-bites",
+      "product": "INCIA Natural Insect Repellent Lotion 100ml",
+      "date": "2026-12-03",
+      "by": "Stimilon",
+      "reason": "Compliance: GB BPR Article 72(3) bars \"natural\" claims in biocide advertising, so \"Natural\" and \"100% natural\" leave the listing. The title now targets \"insect repellent body lotion\". Approved by INATURE on 3 December.",
+      "title": {
+        "before": "Natural Insect Repellent, DEET-Free",
+        "after": "Insect Repellent Body Lotion, DEET-Free"
+      },
+      "description": {
+        "before": "A 100% natural DEET-free insect repellent with lemon eucalyptus oil to help keep mosquitoes, midges and ticks away. Suitable for the whole family outdoors.",
+        "after": "Insect repellent body lotion with lemon eucalyptus oil, DEET-free. Helps keep mosquitoes, midges and ticks away on holiday. Free UK delivery over £25."
+      }
     }
   ]
 }
