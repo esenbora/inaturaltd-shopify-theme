@@ -1093,8 +1093,13 @@ body {
   .site-header__actions { gap: 0; }
   .brand-mark { font-size: 1.35rem; }
   .brand-leaf { width: 2.05em; height: auto; }
-  /* Compact mobile header has no room for the floating verb above the leaf — hide it (clean "I Nature"). */
-  .brand-verb { display: none; }
+  /* Verb above the leaf shows on phones too, as on desktop (client request, 5 Dec).
+     .36em of the mobile logo is ~7.8px, so it gets a fixed readable size; the
+     selector outranks the base .brand-verb rule further down. 4px more top
+     padding keeps the verb clear of the announcement bar. Footer stays clean. */
+  .site-header__inner { padding-top: 16px; }
+  .site-header .brand-verb { font-size: 10px; margin-bottom: 6px; }
+  .site-footer .brand-verb { display: none; }
   .product-grid { grid-template-columns: repeat(2, 1fr); --gap: var(--space-4); }
   .ingredient-grid { grid-template-columns: repeat(2, 1fr); }
   .trust-row { grid-template-columns: 1fr 1fr; }
