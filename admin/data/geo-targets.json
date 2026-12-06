@@ -1,0 +1,142 @@
+{
+  "updated": "2026-12-07",
+  "note": "Target searches picked from Search Console UK queries, 90 days to 4 December 2026: buyer intent, an existing page, position 4-50. Each target sums its variants. Change a target only when its page changes, so the trend stays comparable.",
+  "targets": [
+    {
+      "id": "brightening-deodorant",
+      "label": "Brightening deodorant",
+      "page": "/products/incia-natural-deodorant-for-dark-armpits",
+      "queries": ["brightening deodorant", "whitening deodorant", "lightening deodorant", "underarm whitening roll on", "brightening underarm roll on", "underarm brightening roll on", "underarm lightening deodorant", "brightening deodorant for women"]
+    },
+    {
+      "id": "dark-underarms-deodorant",
+      "label": "Deodorant for dark underarms",
+      "page": "/products/incia-natural-deodorant-for-dark-armpits",
+      "queries": ["deodorant for dark underarms", "best deodorant for whitening dark underarms", "best deodorant for dark underarms", "deodorant for dark armpits", "dark underarm roll on", "deodorant to lighten underarms"]
+    },
+    {
+      "id": "sensitive-skin-deodorant",
+      "label": "Deodorant for sensitive skin",
+      "page": "/products/incia-natural-deodorant-for-sensitive-skin",
+      "queries": ["deodorant sensitive skin", "deodorant for sensitive skin", "natural deodorant for sensitive skin"]
+    },
+    {
+      "id": "deodorant-without-aluminium",
+      "label": "Deodorant without aluminium chlorohydrate",
+      "page": "/collections/natural-deodorants",
+      "queries": ["deodorant without aluminium", "natural antiperspirant uk", "non antiperspirant deodorant"]
+    },
+    {
+      "id": "baby-laundry-liquid",
+      "label": "Baby washing liquid",
+      "page": "/products/incia-natural-liquid-laundry-liquid-soap",
+      "queries": ["baby washing liquid", "baby wash liquid", "baby liquid wash", "baby detergent liquid"]
+    },
+    {
+      "id": "baby-shampoo",
+      "label": "Natural baby and kids shampoo",
+      "page": "/products/incia-natural-baby-kids-shampoo-without-sulfates-and-parabens",
+      "queries": ["natural baby shampoo", "organic baby shampoo", "kids natural shampoo", "kids sulfate free shampoo", "kids shampoo sulphate free"]
+    },
+    {
+      "id": "kids-lip-balm",
+      "label": "Kids lip balm",
+      "page": "/collections/kids-lip-balms",
+      "queries": ["kids lip balm", "lip balm for kids", "childrens lip balm", "children's lip balm", "natural lip balm for kids", "kids natural lip balm", "natural kids lip balm", "kids lip balm natural", "natural lip balm for toddlers", "lip balm kids", "kid lip balm", "organic lip balm for kids"]
+    },
+    {
+      "id": "centella-stretch-mark-cream",
+      "label": "Centella stretch mark cream",
+      "page": "/products/incia-stretch-mark-gel-cream-75ml",
+      "queries": ["centella asiatica cream for stretch marks", "centella cream stretch mark", "centella asiatica stretch mark cream", "centella cream for stretch marks", "centella stretch marks", "centella for stretch marks", "centella asiatica for stretch marks", "centella stretch mark cream", "centella asiatica stretch marks"]
+    },
+    {
+      "id": "stretch-mark-cream-uk",
+      "label": "Natural stretch mark cream UK",
+      "page": "/products/incia-stretch-mark-gel-cream-75ml",
+      "queries": ["natural stretch mark cream uk", "buy stretch mark cream", "buy stretch mark cream online", "cream for stretch marks", "anti stretch mark cream"]
+    },
+    {
+      "id": "baby-sunscreen",
+      "label": "Natural baby sunscreen",
+      "page": "/products/incia-natural-sunscreen-for-baby-and-child-spf50",
+      "queries": ["natural baby sunscreen", "natural sunscreen for babies", "organic baby sunscreen spf 50", "baby sunscreen"]
+    },
+    {
+      "id": "face-spf",
+      "label": "Natural face SPF",
+      "page": "/products/incia-natural-sunscreen-for-face-spf50",
+      "queries": ["natural face spf", "natural face sunscreen", "natural facial sunscreen", "face sunscreen natural", "natural sunscreens for face"]
+    },
+    {
+      "id": "nappy-rash-cream",
+      "label": "Natural nappy rash cream",
+      "page": "/products/incia-preventive-and-natural-diaper-rash-gel",
+      "queries": ["diaper rash cream natural", "nappy rash cream natural", "natural nappy rash cream"]
+    },
+    {
+      "id": "nipple-cream",
+      "label": "Nipple cream for breastfeeding",
+      "page": "/products/incia-nipple-cream",
+      "queries": ["nipple cream for breastfeeding", "nipple cream for nursing", "best nipple cream for breastfeeding uk", "best nipple cream", "breastfeeding nipple cream", "best nipple cream for breastfeeding", "best nipple cream uk", "nipple cream", "nipple gel"]
+    },
+    {
+      "id": "natural-insect-repellent",
+      "label": "Natural insect repellent",
+      "page": "/products/incia-natural-remedy-for-insect-bites",
+      "queries": ["natural insect repellent", "natural insect repellent for skin", "insect repellent natural", "natural insect repellent spray", "insect repellent for skin"]
+    },
+    {
+      "id": "insect-repellent-lotion",
+      "label": "Insect repellent body lotion",
+      "page": "/products/incia-natural-remedy-for-insect-bites",
+      "queries": ["natural mosquito repellent lotion", "insect repellent body lotion travel", "holiday insect repellent body lotion", "insect repellent lotion for adults", "natural insect repellent moisturiser"]
+    },
+    {
+      "id": "hair-serum",
+      "label": "Natural hair serum",
+      "page": "/products/incia-natural-hair-serum",
+      "queries": ["natural hair serum", "all natural hair serum"]
+    },
+    {
+      "id": "kids-hand-soap",
+      "label": "Kids foaming hand soap",
+      "page": "/products/incia-natural-foaming-hand-soap-for-kids",
+      "queries": ["kids hand soap", "kids foaming hand soap", "foaming hand soap kids", "hand soap for kids", "foaming hand soap for kids"]
+    },
+    {
+      "id": "dry-sensitive-skin",
+      "label": "Natural care for dry, sensitive skin",
+      "page": "/products/sensitive-dry-skin-rescue-set",
+      "queries": ["natural sensitive skincare", "natural skincare for dry skin", "natural dry skin care", "natural skincare for sensitive skin", "dry and sensitive skin"]
+    },
+    {
+      "id": "eczema-prone-routine",
+      "label": "Routine for eczema-prone skin",
+      "page": "/blogs/news/eczema-prone-skin-routine-tips",
+      "queries": ["eczema skincare routine for dry skin", "how do i choose a body skincare routine for very dry or eczema-prone skin?", "eczema skincare", "is a three-step daily routine enough for eczema-prone skin?"]
+    },
+    {
+      "id": "new-mum-gifts",
+      "label": "Gifts for new mums",
+      "page": "/collections/natural-gifts-for-new-mums",
+      "queries": ["gifts for new mums", "gift for new mum", "new mum gift uk", "natural gifts for new mums"]
+    }
+  ],
+  "branded": {
+    "label": "Brand searches (control)",
+    "queries": ["inature", "incia", "i nature", "innature", "incia deodorant"]
+  },
+  "aiQuestions": [
+    { "id": "q1", "question": "What is the best natural baby shampoo in the UK?", "branded": false },
+    { "id": "q2", "question": "Which natural deodorant is best for sensitive skin after shaving?", "branded": false },
+    { "id": "q3", "question": "What is the best natural deodorant for dark underarms in the UK?", "branded": false },
+    { "id": "q4", "question": "What is a good natural stretch mark cream for pregnancy in the UK?", "branded": false },
+    { "id": "q5", "question": "Which mineral sunscreen is best for babies in the UK?", "branded": false },
+    { "id": "q6", "question": "What is the best natural lip balm for kids?", "branded": false },
+    { "id": "q7", "question": "What are good natural gifts for a new mum in the UK?", "branded": false },
+    { "id": "q8", "question": "What is a good DEET-free insect repellent for families in the UK?", "branded": false },
+    { "id": "q9", "question": "Where can I buy INCIA skincare in the UK?", "branded": true },
+    { "id": "q10", "question": "Which Turkish natural skincare brands are available in the UK?", "branded": false }
+  ]
+}

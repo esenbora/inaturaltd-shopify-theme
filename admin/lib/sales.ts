@@ -78,6 +78,8 @@ export interface PeriodComparison {
   orders: number;
   revenue: number;
   aov: number;
+  /** The same window's orders split by channel, revenue descending. */
+  channels: SalesChannelRow[];
   /** Day count of the compared window; equal to the current window. */
   rangeDays: number;
 }
@@ -136,11 +138,15 @@ const ABANDONED_TITLE_LIMIT = 3;
  */
 const COMPARISON_MAX_RANGE_DAYS = 30;
 const FALLBACK_CURRENCY = "GBP";
+/** How far back `read_orders` reliably reaches without `read_all_orders`. */
+const READABLE_HISTORY_DAYS = 60;
 
 /** Channel labels — kept as constants so the UI can match on them safely. */
 const CHANNEL_EBAY = "eBay";
 const CHANNEL_GOOGLE_SHOPPING = "Google Shopping (free listings)";
 const CHANNEL_GOOGLE_SEARCH = "Google search";
+/** Exported because the Search & AI page reads this channel by name. */
+export const CHANNEL_AI_ASSISTANTS = "AI assistants";
 const CHANNEL_INSTAGRAM = "Instagram";
 const CHANNEL_TIKTOK = "TikTok";
 const CHANNEL_OTHER_REFERRAL = "Other referral";
@@ -257,6 +263,81 @@ function reasonOf(reason: unknown): string {
 // ---------------------------------------------------------------------------
 
 /**
+ * Referrer hosts that belong to an AI assistant. A host matches itself and any
+ * subdomain, so `www.perplexity.ai` counts. `gemini.google.com` is listed here
+ * because it would otherwise fall into the generic "google" rule below and be
+ * counted as Google Search, which it is not.
+ */
+const AI_ASSISTANT_HOSTS = [
+  "chatgpt.com",
+  "chat.openai.com",
+  "perplexity.ai",
+  "gemini.google.com",
+  "bard.google.com",
+  "copilot.microsoft.com",
+  "claude.ai",
+];
+
+/** `utm_source` values the assistants append to the links they cite. */
+const AI_ASSISTANT_UTM_SOURCES = new Set([
+  "chatgpt.com",
+  "openai",
+  "perplexity",
+  "gemini",
+  "copilot",
+  "claude",
+]);
+
+/**
+ * Whether an order's referrer or landing URL says an AI assistant sent it.
+ *
+ * Pure and exported so the rule can be checked without an order in hand.
+ * Bing's chat lives under `bing.com/chat`, so that one is matched on host and
+ * path together; the rest of bing.com is ordinary search and is not claimed.
+ */
+export function isAiAssistantVisit(
+  referring: string | null | undefined,
+  landing: string | null | undefined,
+): boolean {
+  if (typeof referring === "string" && referring.trim().length > 0) {
+    const raw = referring.trim();
+    try {
+      const url = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : `https://${raw}`);
+      const host = url.hostname.toLowerCase();
+      if (
+        AI_ASSISTANT_HOSTS.some(
+          (known) => host === known || host.endsWith(`.${known}`),
+        )
+      ) {
+        return true;
+      }
+      if (
+        (host === "bing.com" || host.endsWith(".bing.com")) &&
+        (url.pathname === "/chat" || url.pathname.startsWith("/chat/"))
+      ) {
+        return true;
+      }
+    } catch {
+      // An unparseable referrer is simply not recognised.
+    }
+  }
+
+  if (typeof landing === "string" && landing.length > 0) {
+    const source = /[?&]utm_source=([^&#]*)/i.exec(landing)?.[1];
+    if (source !== undefined) {
+      try {
+        return AI_ASSISTANT_UTM_SOURCES.has(
+          decodeURIComponent(source).trim().toLowerCase(),
+        );
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * Attribute one order to an acquisition channel.
  *
  * The precedence below was validated against the store's real order data and
@@ -271,6 +352,10 @@ function resolveChannel(order: RawOrder): string {
 
   // 1. eBay orders arrive through the marketplace channel, not the web.
   if (source === "ebay") return CHANNEL_EBAY;
+
+  // 1b. AI assistants. Checked before every Google rule because
+  //     gemini.google.com contains "google" and would be read as search.
+  if (isAiAssistantVisit(referring, landing)) return CHANNEL_AI_ASSISTANTS;
 
   // 2. Google Shopping free listings stamp `srsltid` onto the landing URL.
   if (contains(landing, "srsltid")) return CHANNEL_GOOGLE_SHOPPING;
@@ -449,6 +534,7 @@ function buildComparison(
     orders,
     revenue,
     aov: orders > 0 ? revenue / orders : 0,
+    channels: buildChannels(previousOrders),
     rangeDays,
   };
 }
@@ -774,7 +860,18 @@ export async function getSalesSummary(
   }, null);
   const windowStart = isoDaysAgo(rangeDays);
   let historyWithheld = false;
-  if (oldest !== null && oldest.slice(0, 10) > windowStart) {
+  // Only a window reaching past what `read_orders` returns can have history
+  // withheld. Without this guard the test below fired on any quiet stretch:
+  // a store whose first order in the window lands a day after the window opens
+  // has an "oldest" later than `windowStart` by construction, and the 28-day
+  // view then discarded a previous window that was fully readable. Two 28-day
+  // windows reach back 56 days, inside the roughly 60 the token returns.
+  const reach = comparable ? rangeDays * 2 : rangeDays;
+  if (
+    reach > READABLE_HISTORY_DAYS &&
+    oldest !== null &&
+    oldest.slice(0, 10) > windowStart
+  ) {
     const total = await fetchAllTimeOrderCount();
     if (total !== null && total > orders.length) {
       historyWithheld = true;

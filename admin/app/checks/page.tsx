@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import { listAuditProducts, listDiscountCodes } from "@/lib/shopify";
+import { fetchSiteSnapshot } from "@/lib/site-watch";
+import { runSiteChecks } from "@/lib/site-checks";
 import {
   checkBarcodes,
   checkDiscountGuards,
@@ -57,7 +59,7 @@ const SEVERITY_LABEL: Record<Severity, string> = {
  */
 const MAX_LISTED = 12;
 
-type Source = "products" | "discounts";
+type Source = "products" | "discounts" | "site";
 
 /**
  * What each check reads and what failing it means.
@@ -103,11 +105,70 @@ const CATALOGUE: {
     looks: "Whether each active product has a search description set.",
     fail: "The field is empty, so the search engine writes the line under the product name itself. The page still ranks; the click is what suffers.",
   },
+  {
+    key: "site-up",
+    title: "Storefront answering",
+    source: "site",
+    looks: "The homepage, fetched from outside like a shopper would.",
+    fail: "It does not answer 200, or answers without a canonical link tag. A refusal by the bot protection is shown as not run, not as a fail.",
+  },
+  {
+    key: "dns",
+    title: "Domain pointing at Shopify",
+    source: "site",
+    looks:
+      "The apex A record, the www alias and the name servers of the domain.",
+    fail: "The apex does not include 23.227.38.65, www does not alias shops.myshopify.com, or the name servers are no longer launch1 and launch2 at Spaceship.",
+  },
+  {
+    key: "gsc-verification",
+    title: "Search Console verification tag",
+    source: "site",
+    looks: "The homepage's head, for the google-site-verification meta tag.",
+    fail: "The tag is gone, so Google can withdraw ownership and the panel's search figures stop.",
+  },
+  {
+    key: "sitemap",
+    title: "Products in the sitemap",
+    source: "site",
+    looks:
+      "The sitemap index and its products sitemap, against every active product in the catalogue.",
+    fail: "An active product is missing from the sitemap, or the sitemap cannot be read. Rated high when more than 10% of active products are missing, medium below that.",
+  },
+  {
+    key: "tls",
+    title: "Certificate expiry",
+    source: "site",
+    looks: "The certificate the server presents on port 443.",
+    fail: "It expires in under 21 days, has expired, or is not trusted.",
+  },
+  {
+    key: "domain",
+    title: "Domain registration expiry",
+    source: "site",
+    looks: "The registration end date from the Nominet registry (RDAP).",
+    fail: "The registration ends in under 45 days or has ended.",
+  },
+  {
+    key: "llms-txt",
+    title: "llms.txt for AI assistants",
+    source: "site",
+    looks: "/llms.txt on the live site.",
+    fail: "It does not answer 200 or does not say \u201cofficial UK distributor of INCIA Naturals\u201d, which means the custom template is not live.",
+  },
+  {
+    key: "ai-budget",
+    title: "Blog engine AI budget",
+    source: "site",
+    looks: "The credit left on the blog engine's OpenRouter account.",
+    fail: "Never fails today: the key belongs to the client and the cron has been stopped since 7 November, so this check cannot run.",
+  },
 ];
 
 const SOURCE_NAME: Record<Source, string> = {
   products: "The product catalogue",
   discounts: "The discount codes",
+  site: "The live site",
 };
 
 /** Status as a glyph and a word, never the colour alone. */
@@ -144,10 +205,14 @@ function Overview({
       <ul className="divide-y divide-line">
         {CATALOGUE.map((entry) => {
           const result = results.get(entry.key);
+          // A skipped check with no findings did not run, whatever else it
+          // carries; only an unskipped, finding-free result is a pass.
           const state = result
             ? result.findings.length > 0
               ? "fail"
-              : "pass"
+              : result.skipped
+                ? "none"
+                : "pass"
             : "none";
           return (
             <li
@@ -237,10 +302,14 @@ function Finding({ result }: { result: CheckResult }) {
 
 async function ChecksBody() {
   // One failing source must not take the rest of the checks down with it.
-  const [productsResult, discountsResult] = await Promise.allSettled([
-    listAuditProducts(),
-    listDiscountCodes(),
-  ]);
+  const [productsResult, discountsResult, siteResult] =
+    await Promise.allSettled([
+      listAuditProducts(),
+      listDiscountCodes(),
+      // Read fresh, not from the dashboard's hour-long cache: someone who has
+      // just fixed a record reloads this page to see it.
+      fetchSiteSnapshot(),
+    ]);
 
   const results: CheckResult[] = [];
   const failed = new Set<Source>();
@@ -262,10 +331,21 @@ async function ChecksBody() {
     failed.add("discounts");
   }
 
-  if (failed.size === 2) {
-    return (
-      <CardError title="Store checks" source="Shopify" />
+  if (siteResult.status === "fulfilled") {
+    // Without the catalogue the sitemap check has nothing to compare against
+    // and reports itself as not run.
+    results.push(
+      ...runSiteChecks(
+        siteResult.value,
+        productsResult.status === "fulfilled" ? productsResult.value : null,
+      ),
     );
+  } else {
+    failed.add("site");
+  }
+
+  if (results.length === 0) {
+    return <CardError title="Store checks" source="Shopify and the live site" />;
   }
 
   const byKey = new Map(results.map((r) => [r.key, r]));
@@ -287,7 +367,11 @@ async function ChecksBody() {
         b.findings.length - a.findings.length,
     );
 
-  const ran = results.length;
+  // A skipped check that found nothing did not run and is not counted.
+  const ran = results.filter(
+    (r) => r.skipped === null || r.findings.length > 0,
+  ).length;
+  const notRun = results.length - ran;
   const tone =
     summary.high > 0 ? "attention" : summary.total > 0 ? undefined : "calm";
 
@@ -318,7 +402,7 @@ async function ChecksBody() {
             value={count(summary.total)}
             note={
               summary.total === 0
-                ? `All ${ran} checks that ran came back clean.`
+                ? `All ${ran} checks that ran came back clean${notRun > 0 ? `; ${notRun} did not run` : ""}.`
                 : `Across ${summary.failing} of ${ran} checks that ran.`
             }
           />
@@ -389,12 +473,13 @@ export default function ChecksPage() {
         <p className="page-eyebrow">INature UK</p>
         <h1 className="page-title mt-2">Store checks</h1>
         <p className="page-standfirst mt-3">
-          Four tests for faults that move no total and so never show on a
-          report: a size that contradicts its weight, a discount with no limit,
-          a barcode or search description left empty. They read the product
-          catalogue and the discount codes straight from Shopify each time this
-          page opens, and change nothing. A terracotta edge marks a block that
-          needs someone.
+          Tests for faults that move no total and so never show on a report: a
+          size that contradicts its weight, a discount with no limit, a barcode
+          or search description left empty, and a live site whose domain,
+          certificate, sitemap or homepage has quietly changed. They read the
+          product catalogue and the discount codes from Shopify and the public
+          site from outside, each time this page opens, and change nothing. A
+          terracotta edge marks a block that needs someone.
         </p>
         <hr className="rule-soft mt-6" />
       </header>

@@ -25,6 +25,9 @@ import {
   readSeoLog,
   type ProductLogState,
 } from "@/lib/seo-changes";
+import { measureGeoTargets, type GeoMeasurement } from "@/lib/geo-measure";
+import { fetchSiteSnapshot, type SiteSnapshot } from "@/lib/site-watch";
+import { runSiteChecks } from "@/lib/site-checks";
 import type { AuditProduct } from "@/lib/types";
 
 /**
@@ -61,6 +64,11 @@ export const TTL = {
   discounts: 30 * MINUTE,
   // Search Console publishes once a day and the windows move by whole days.
   seoMeasurement: 6 * 60 * MINUTE,
+  // Same cadence: two query reads from the property's daily quota.
+  geoMeasurement: 6 * 60 * MINUTE,
+  // Public-site probes: a domain or certificate does not change by the minute,
+  // and a faster refresh would only hammer the storefront and the registry.
+  siteWatch: 60 * MINUTE,
 } as const;
 
 /** Cache keys, in one place so an invalidation cannot misspell one. */
@@ -73,6 +81,8 @@ export const KEY = {
   articles: "articles",
   discounts: "discounts",
   seoMeasurement: "seo-measurement",
+  geoMeasurement: "geo-measurement",
+  siteWatch: "site-watch",
 } as const;
 
 /**
@@ -236,6 +246,15 @@ export async function catalogueMetrics(): Promise<CacheRead<CatalogueMetrics>> {
 }
 
 /**
+ * One read of the live site (homepage, DNS, certificate, registry, sitemap).
+ * The fetch never throws, so a dead source shows as a check that did not run
+ * rather than failing the whole read.
+ */
+export function siteWatchMetrics(): Promise<CacheRead<SiteSnapshot>> {
+  return cached(KEY.siteWatch, TTL.siteWatch, () => fetchSiteSnapshot());
+}
+
+/**
  * The store checks, run over the two listings they read.
  *
  * Both listings are cached in their own right, so the dashboard and the Checks
@@ -247,9 +266,10 @@ export async function checksMetrics(): Promise<{
   ageMs: number;
   stale: boolean;
 }> {
-  const [products, discounts] = await Promise.all([
+  const [products, discounts, site] = await Promise.all([
     auditProducts(),
     cached(KEY.discounts, TTL.discounts, () => listDiscountCodes()),
+    siteWatchMetrics(),
   ]);
 
   const summary = summarise([
@@ -257,12 +277,14 @@ export async function checksMetrics(): Promise<{
     checkBarcodes(products.value),
     checkSearchDescriptions(products.value),
     checkDiscountGuards(discounts.value),
+    // The sitemap check compares against the same cached catalogue.
+    ...runSiteChecks(site.value, products.value),
   ]);
 
   return {
-    // The older of the two decides what the card can honestly claim.
-    ageMs: Math.max(products.ageMs, discounts.ageMs),
-    stale: products.stale || discounts.stale,
+    // The oldest of the three decides what the card can honestly claim.
+    ageMs: Math.max(products.ageMs, discounts.ageMs, site.ageMs),
+    stale: products.stale || discounts.stale || site.stale,
     summary,
   };
 }
@@ -291,4 +313,16 @@ export async function seoLogStateMetrics(): Promise<
 > {
   const read = await auditProducts();
   return { ...read, value: checkAgainstStore(readSeoLog(), read.value) };
+}
+
+/**
+ * Search Console UK figures for the Search & AI page's targets.
+ *
+ * Six hours, like the SEO measurement: the windows advance a day at a time and
+ * each read spends two query requests from the property's daily quota.
+ */
+export function geoMeasurementMetrics(): Promise<CacheRead<GeoMeasurement>> {
+  return cached(KEY.geoMeasurement, TTL.geoMeasurement, () =>
+    measureGeoTargets(),
+  );
 }
