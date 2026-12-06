@@ -39,6 +39,8 @@ export type Fetched<T> =
 export interface HttpReading {
   status: number;
   text: string;
+  /** Where the request ended up after redirects. */
+  finalUrl: string;
 }
 
 /** What a DNS lookup found: the records, or that it could not look. */
@@ -105,7 +107,11 @@ async function get(url: string, accept = "*/*"): Promise<Fetched<HttpReading>> {
     });
     return {
       ok: true,
-      value: { status: response.status, text: await response.text() },
+      value: {
+        status: response.status,
+        text: await response.text(),
+        finalUrl: response.url || url,
+      },
     };
   } catch (error) {
     return { ok: false, reason: reasonFor(error) };

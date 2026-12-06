@@ -276,6 +276,8 @@ const AI_ASSISTANT_HOSTS = [
   "bard.google.com",
   "copilot.microsoft.com",
   "claude.ai",
+  // The ChatGPT Android app refers as android-app://com.openai.chatgpt/.
+  "com.openai.chatgpt",
 ];
 
 /** `utm_source` values the assistants append to the links they cite. */
@@ -302,7 +304,9 @@ export function isAiAssistantVisit(
   if (typeof referring === "string" && referring.trim().length > 0) {
     const raw = referring.trim();
     try {
-      const url = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : `https://${raw}`);
+      const url = new URL(
+        /^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`,
+      );
       const host = url.hostname.toLowerCase();
       if (
         AI_ASSISTANT_HOSTS.some(

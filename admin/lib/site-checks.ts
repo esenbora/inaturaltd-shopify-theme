@@ -80,6 +80,24 @@ const dateLabel = (iso: string): string =>
  * Homepage
  * ------------------------------------------------------------------ */
 
+/** Hostname without a leading "www.", lower-cased; "" when unparseable. */
+function bareHost(url: string, base?: string): string {
+  try {
+    return new URL(url, base).hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+/** The href of the first <link rel="canonical">, whatever the attribute order. */
+function canonicalHref(html: string): string | null {
+  for (const tag of html.match(/<link\b[^>]*>/gi) ?? []) {
+    if (!/\brel=["']canonical["']/i.test(tag)) continue;
+    return /\bhref=["']([^"']+)["']/i.exec(tag)?.[1] ?? null;
+  }
+  return null;
+}
+
 export function checkSiteUp(snapshot: SiteSnapshot): CheckResult {
   const key = "site-up";
   const title = "Storefront answering";
@@ -90,7 +108,10 @@ export function checkSiteUp(snapshot: SiteSnapshot): CheckResult {
     return skip(key, title, "high", action, skipped ?? "");
   }
 
-  const { status, text } = snapshot.homepage.value;
+  const { status, text, finalUrl } = snapshot.homepage.value;
+  const expectedHost = bareHost(snapshot.origin);
+  const landedHost = bareHost(finalUrl);
+  const canonical = canonicalHref(text);
   const findings: Finding[] = [];
   if (status !== 200) {
     findings.push({
@@ -98,12 +119,26 @@ export function checkSiteUp(snapshot: SiteSnapshot): CheckResult {
       subject: snapshot.origin,
       detail: `The homepage answered with status ${status}, not 200.`,
     });
-  } else if (!/<link[^>]+rel=["']canonical["']/i.test(text)) {
+  } else if (landedHost !== expectedHost) {
+    // A parked or hijacked domain answers 200 with a page of its own, often
+    // with a canonical tag, so status and tag alone would read as healthy.
+    findings.push({
+      id: "redirected",
+      subject: snapshot.origin,
+      detail: `The homepage redirects away to ${finalUrl}, which is not the store's domain.`,
+    });
+  } else if (canonical === null) {
     findings.push({
       id: "canonical",
       subject: snapshot.origin,
       detail:
         'The homepage answers 200 but has no <link rel="canonical">, so search engines are left to guess the preferred address.',
+    });
+  } else if (bareHost(canonical, finalUrl) !== expectedHost) {
+    findings.push({
+      id: "canonical-host",
+      subject: snapshot.origin,
+      detail: `The homepage's canonical tag points at ${canonical}, not at the store's domain, so search engines credit another address.`,
     });
   }
   return {
