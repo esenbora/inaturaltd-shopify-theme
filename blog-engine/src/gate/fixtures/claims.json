@@ -1,0 +1,29 @@
+{
+  "claims": [
+    {
+      "claim": "A baby's skin is thinner than adult skin and loses moisture more quickly.",
+      "source": "winter-baby-skin.txt",
+      "quote": "Babies' skin is thinner than adult skin and loses moisture more quickly"
+    },
+    {
+      "claim": "A room temperature of around 18 to 20 degrees is usually comfortable.",
+      "source": "winter-baby-skin.txt",
+      "quote": "A room temperature of between 18 and 20°C is usually comfortable for a baby"
+    },
+    {
+      "claim": "Hot water strips more of the skin's natural oils; baths should be short and lukewarm.",
+      "source": "winter-baby-skin.txt",
+      "quote": "Short lukewarm baths are kinder to dry skin than long hot ones."
+    },
+    {
+      "claim": "The INCIA Intensive Repair Care Cream is a cosmetic product for dry, eczema-prone skin.",
+      "source": "incia-cream.html",
+      "quote": "A rich cream for dry skin and eczema-prone skin. It is a cosmetic product"
+    },
+    {
+      "claim": "The cream is fragrance free.",
+      "source": "incia-cream.html",
+      "quote": "Fragrance free formulation"
+    }
+  ]
+}
