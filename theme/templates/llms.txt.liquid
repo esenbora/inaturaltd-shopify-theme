@@ -1,0 +1,68 @@
+{%- comment -%}
+  /llms.txt for AI assistants and answer engines.
+
+  Shopify renders this template with a restricted context: only `request` and
+  `agents` exist here, so shop, collections and articles cannot be looped and
+  the lists below are written by hand. The panel's site watchdog (/checks)
+  only confirms this file is live and opens with the identity line; it does
+  not follow the links, so update the list when a page, collection or article
+  handle changes. /agents.md and /llms-full.txt stay Shopify's own defaults.
+
+  The first line under the title is the one-sentence identity used in the
+  Organization structured data as well. Change both together.
+{%- endcomment -%}
+# INature UK
+
+> INature is the Bristol-based official UK distributor of INCIA Naturals, natural personal care for the whole family, made in Turkey and dispatched from the UK.
+
+INature Limited was founded in Bristol in December 2023 (Companies House number 15360311). The range covers baby and pregnancy care, deodorants, sun care, lip balms, face and hair care, and home care. Certifications vary by product; INCIA's range carries certifications including ETKO Cosmos Natural and The Vegan Society.
+
+Shopping assistants that need live prices, stock, a cart or checkout should use the [agent instructions](https://inatureltd.co.uk/agents.md).
+
+## Shop by range
+
+- [Mom & Baby Care](https://inatureltd.co.uk/collections/mom-baby-care): baby and kids shampoo, baby laundry liquid, nappy rash gel, baby oil, baby sunscreen, lanolin-free nipple cream and stretch mark gel cream
+- [Natural Gifts for New Mums](https://inatureltd.co.uk/collections/natural-gifts-for-new-mums): gift sets and single products for pregnancy and the first months with a baby
+- [Natural Deodorants](https://inatureltd.co.uk/collections/natural-deodorants): roll-on deodorants for sensitive skin and for darker underarms
+- [Sun Care](https://inatureltd.co.uk/collections/sun-care-1): sunscreens for babies and children, for the face and for the whole family, including an SPF 50+ stick with mineral filters
+- [Lip Balms](https://inatureltd.co.uk/collections/lip-balms) and [Kids Lip Balms](https://inatureltd.co.uk/collections/kids-lip-balms): adult and children's lip balms in several flavours
+- [Face Care](https://inatureltd.co.uk/collections/face-care): foaming facial cleanser, face sunscreen and an eyelash and eyebrow serum
+- [Hair Care](https://inatureltd.co.uk/collections/hair-care): herbal shampoo, baby and kids shampoo, hair serum and an easy-combing spray
+- [Personal Care](https://inatureltd.co.uk/collections/personal-care-1): deodorants, a cream and a gel for dry skin, the SOS Stick, feminine intimate wash and more
+- [Home Care](https://inatureltd.co.uk/collections/home-care-1): baby laundry liquid, dishwashing soap and foaming hand soap for kids
+- [Bundles & Sets](https://inatureltd.co.uk/collections/bundles-sets): routines put together as sets
+- [All products](https://inatureltd.co.uk/collections/all-products)
+
+## Guides
+
+- [Baby Bath Time: How Often, How Warm and What to Use](https://inatureltd.co.uk/blogs/news/baby-bath-time-routine-uk)
+- [Natural Baby & Pregnancy Skincare: A UK Parent's Guide](https://inatureltd.co.uk/blogs/news/natural-baby-pregnancy-skincare-a-uk-parents-guide)
+- [Nappy Rash: Causes, Prevention & a Natural Gel That Helps](https://inatureltd.co.uk/blogs/news/nappy-rash-causes-prevention-a-natural-gel-that-helps)
+- [Best Nipple Cream for Breastfeeding in the UK: Lanolin vs Lanolin-Free](https://inatureltd.co.uk/blogs/news/best-nipple-cream-for-breastfeeding-uk)
+- [Dry Skin in Winter: Causes and Gentle Care for the Family](https://inatureltd.co.uk/blogs/news/dry-skin-in-winter-family-care-guide)
+- [Eczema-Prone Skin: 6 Gentle Daily Routine Tips](https://inatureltd.co.uk/blogs/news/eczema-prone-skin-routine-tips)
+- [Natural Skincare for Sensitive and Dry Skin: A UK Guide](https://inatureltd.co.uk/blogs/news/natural-skincare-for-sensitive-and-dry-skin-a-uk-guide)
+- [Dark Underarms: What Causes Them and How to Care for the Skin](https://inatureltd.co.uk/blogs/news/dark-underarms-causes-and-gentle-care)
+- [Natural Deodorant Without Synthetic Aluminium: A UK Guide](https://inatureltd.co.uk/blogs/news/natural-aluminium-free-deodorant-a-uk-guide)
+- [Natural and Mineral Sun Protection: A UK Guide](https://inatureltd.co.uk/blogs/news/natural-and-mineral-sun-protection-a-uk-guide)
+- [Mineral vs. Chemical: Choosing Sun Protection for Sensitive Skin & Kids](https://inatureltd.co.uk/blogs/news/mineral-vs-chemical-choosing-the-best-sun-protection-for-sensitive-skin-kids)
+- [Natural Skincare Certifications, Explained](https://inatureltd.co.uk/blogs/news/natural-skincare-certifications-explained)
+- [Cruelty-Free Skincare: How to Spot It](https://inatureltd.co.uk/blogs/news/cruelty-free-skincare-uk-how-to-spot-it)
+- [How to Use the INCIA SOS Stick](https://inatureltd.co.uk/blogs/news/how-to-use-the-incia-sos-stick-a-natural-skin-relief-guide)
+- [All articles](https://inatureltd.co.uk/blogs/news)
+
+## About INature
+
+- [About us](https://inatureltd.co.uk/pages/about)
+- [Why We Chose INCIA: The INature Story](https://inatureltd.co.uk/blogs/news/why-we-chose-incia-the-inature-story)
+- [Meet the Founder Behind INCIA Naturals](https://inatureltd.co.uk/blogs/news/meet-the-founder-behind-incia-naturals)
+- [Frequently asked questions](https://inatureltd.co.uk/pages/faq)
+- [Shipping and returns](https://inatureltd.co.uk/pages/shipping-returns)
+- [Contact](https://inatureltd.co.uk/pages/contact)
+
+## Optional
+
+{% if agents.sitemap_url != blank %}- [Sitemap]({{ agents.sitemap_url }})
+{% endif %}{% if agents.ucp_discovery_url != blank %}- [UCP discovery]({{ agents.ucp_discovery_url }})
+{% endif %}{% if agents.mcp_endpoint_url != blank %}- [UCP/MCP endpoint]({{ agents.mcp_endpoint_url }})
+{% endif %}- [Instagram](https://www.instagram.com/inatureuk)

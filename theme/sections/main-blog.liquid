@@ -42,7 +42,17 @@
               {%- endif -%}
             </a>
             <div>
-              <span class="product-card__sub">{{ article.published_at | date: '%-d %B %Y' }}{% if article.tags.size > 0 %} · {{ article.tags.first }}{% endif %}</span>
+              {%- liquid
+                assign first_topic = ''
+                for tag in article.tags
+                  assign tag_key = tag | downcase | strip
+                  unless tag_key == 'ai-assisted'
+                    assign first_topic = tag
+                    break
+                  endunless
+                endfor
+              -%}
+              <span class="product-card__sub">{{ article.published_at | date: '%-d %B %Y' }}{% if first_topic != blank %} · {{ first_topic }}{% endif %}</span>
               <h2 class="product-card__title" style="font-size: var(--fs-lg);"><a href="{{ article.url }}">{{ article.title }}</a></h2>
               <p class="muted" style="font-size: var(--fs-sm); margin-top: var(--space-2);">{{ article.excerpt_or_content | strip_html | truncatewords: 22 }}</p>
               <a href="{{ article.url }}" class="btn btn-ghost" style="padding-inline: 0; margin-top: var(--space-2);">Read more {% render 'icon', name: 'arrow-right' %}</a>

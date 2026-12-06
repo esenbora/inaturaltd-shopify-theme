@@ -38,7 +38,17 @@
             <a href="{{ article.url }}" class="product-card__media" style="aspect-ratio: 4/3;">
               <img src="{{ cover_url }}" alt="{{ article.title | escape }}" loading="lazy" width="600" height="450" style="object-fit: cover; padding: 0;">
             </a>
-            <span class="product-card__sub">{% if article.tags.size > 0 %}{{ article.tags.first }} · {% endif %}{{ article.published_at | date: '%-d %b %Y' }}</span>
+            {%- liquid
+              assign first_topic = ''
+              for tag in article.tags
+                assign tag_key = tag | downcase | strip
+                unless tag_key == 'ai-assisted'
+                  assign first_topic = tag
+                  break
+                endunless
+              endfor
+            -%}
+            <span class="product-card__sub">{% if first_topic != blank %}{{ first_topic }} · {% endif %}{{ article.published_at | date: '%-d %b %Y' }}</span>
             <h3 class="h4"><a href="{{ article.url }}">{{ article.title }}</a></h3>
             <p class="muted" style="font-size: var(--fs-sm);">{{ article.excerpt_or_content | strip_html | replace: ' — ', ', ' | replace: ' – ', ', ' | replace: '—', ', ' | truncatewords: 22 }}</p>
           </article>
