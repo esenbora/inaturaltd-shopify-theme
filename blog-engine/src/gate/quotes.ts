@@ -44,11 +44,22 @@ export function parseClaims(raw: string): Claim[] {
 export function checkClaims(claims: Claim[], sources: Map<string, string>): { failures: Failure[]; warnings: string[] } {
   const failures: Failure[] = [];
   const warnings: string[] = [];
-  if (claims.length === 0) warnings.push("claims.json has no claims: nothing in the draft is backed by a quote (numbers and rules still ran)");
-
   const bad = (rule: string, c: Claim, detail: string): void => {
     failures.push({ check: "quotes", rule, text: clip(c.claim || "(empty claim)"), detail, fixable: true });
   };
+
+  // Every article states facts, so an empty list means the verifier did not do
+  // its job, not that the draft is claim-free. Passing it would wave through
+  // every claim that carries no number.
+  if (claims.length === 0) {
+    failures.push({
+      check: "quotes",
+      rule: "quotes:no-claims",
+      text: "(claims.json)",
+      detail: "claims.json has no claims: nothing in the draft is backed by a quote",
+      fixable: true,
+    });
+  }
 
   for (const c of claims) {
     if (c.claim.trim() === "") {
@@ -73,7 +84,10 @@ export function checkClaims(claims: Claim[], sources: Map<string, string>): { fa
       bad("quotes:quote-not-in-source", c, `quote not found verbatim in ${c.source}: "${clip(c.quote, 160)}"`);
       continue;
     }
-    if (q.length < MIN_QUOTE_CHARS) warnings.push(`quote for "${clip(c.claim, 60)}" is only ${q.length} characters; too short to be real evidence`);
+    // A one-word quote such as "cream" is found in almost any source and proves nothing.
+    if (q.length < MIN_QUOTE_CHARS) {
+      bad("quotes:quote-too-short", c, `quote is only ${q.length} characters (minimum ${MIN_QUOTE_CHARS}); too short to be real evidence`);
+    }
   }
   return { failures, warnings };
 }

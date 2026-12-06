@@ -205,10 +205,13 @@ describe("quotes", () => {
         claims: (s) =>
           s.replace(
             "Babies' skin is thinner than adult skin and loses moisture more quickly",
-            "BABIES’  skin is   thinner than adult skin\nand loses moisture more quickly",
+            // "\\n" stays an escape inside the JSON string; a raw newline would make
+            // claims.json invalid and the check would never see the quote.
+            "BABIES’  skin is   thinner than adult skin\\nand loses moisture more quickly",
           ),
       }),
     );
+    assert.deepEqual(r.json.checks.input.failures, []);
     assert.equal(r.json.checks.quotes.status, "pass");
   });
 
@@ -220,6 +223,15 @@ describe("quotes", () => {
     const bad = gate(scenario({ claims: () => "{not json" }));
     assert.equal(bad.json.checks.input.failures[0]?.rule, "input:claims-invalid");
     assert.equal(bad.json.verdict, "FAIL");
+  });
+
+  test("an empty claims list and a quote too short to prove anything fail", () => {
+    const none = gate(scenario({ claims: () => '{"claims":[]}' }));
+    assert.equal(none.json.checks.quotes.failures[0]?.rule, "quotes:no-claims");
+    assert.equal(none.json.verdict, "FAIL");
+    const short = gate(scenario({ claims: (s) => s.replace("Fragrance free formulation", "rich cream") }));
+    assert.ok(short.json.checks.quotes.failures.some((f) => f.rule === "quotes:quote-too-short"));
+    assert.equal(short.json.verdict, "FAIL");
   });
 });
 

@@ -250,7 +250,7 @@ function articlePayload(post: BlogPostContent, coverImageUrl: string | null): Re
     author: (process.env.ARTICLE_AUTHOR ?? "INATURE Team").trim(),
     body_html: post.content,
     summary_html: post.excerpt,
-    tags: post.tags.map(cleanTag).filter(Boolean).join(","),
+    tags: articleTags(post.tags).join(","),
     // Draft-first by default: generated posts land HIDDEN for human review/editing,
     // then are made visible from the Shopify admin. Set AUTO_PUBLISH=true to publish live.
     published: process.env.AUTO_PUBLISH === "true",
@@ -336,6 +336,19 @@ function normalizeShopDomain(shop: string): string {
   const trimmed = shop.trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
   if (!trimmed) throw new Error("SHOPIFY_SHOP is required");
   return trimmed.includes(".") ? trimmed : `${trimmed}.myshopify.com`;
+}
+
+/**
+ * Every article this engine writes is AI-assisted, so it always carries the
+ * "ai-assisted" tag. The theme reads that tag to show the disclosure line under
+ * the article and keeps it out of the topic eyebrow and pills.
+ */
+const AI_ASSISTED_TAG = "ai-assisted";
+
+function articleTags(tags: string[]): string[] {
+  const cleaned = tags.map(cleanTag).filter(Boolean);
+  const flagged = cleaned.some((t) => t.toLowerCase() === AI_ASSISTED_TAG);
+  return flagged ? cleaned : [...cleaned, AI_ASSISTED_TAG];
 }
 
 function cleanTag(tag: string): string {
