@@ -46,7 +46,7 @@
                 assign first_topic = ''
                 for tag in article.tags
                   assign tag_key = tag | downcase | strip
-                  unless tag_key == 'ai-assisted'
+                  unless tag_key == 'ai-assisted' or tag_key == 'needs-review'
                     assign first_topic = tag
                     break
                   endunless

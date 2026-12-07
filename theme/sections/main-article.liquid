@@ -1,7 +1,8 @@
 {%- comment -%}
   The tag "ai-assisted" marks an article written with AI help. It is a flag, not
   a topic: it is kept out of the eyebrow and the tag pills, and turns on the
-  disclosure line under the article body instead.
+  disclosure line under the article body instead. "needs-review" is the blog
+  engine's flag for a draft its quality gate could not pass; it never shows.
 {%- endcomment -%}
 {%- liquid
   assign ai_assisted = false
@@ -10,6 +11,8 @@
     assign tag_key = tag | downcase | strip
     if tag_key == 'ai-assisted'
       assign ai_assisted = true
+    elsif tag_key == 'needs-review'
+      continue
     else
       assign topic_tags = topic_tags | append: tag | append: '|~|'
     endif
