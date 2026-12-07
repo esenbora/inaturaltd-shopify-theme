@@ -92,7 +92,7 @@ Hangi ürünün hangi sertifikayı taşıdığı kesin olarak bilinmiyorsa, ür�
 
 Metinde geçmesi hâlinde geçerli bilgiler aşağıdadır.
 
-- **Ücretsiz kargo:** £20 üzeri siparişlerde. Bu tutarın altında £3 sabit ücret uygulanır.
+- **Ücretsiz kargo:** £25 ve üzeri siparişlerde (mağazanın otomatik indirimi "Free Shipping Over £25"). Bu tutarın altında £3 sabit ücret uygulanır.
 - **Sevkiyat:** Saat 23:00'ten önce verilen siparişler aynı gün gönderilir. Hafta sonu ve resmî tatiller hariçtir. Takip bilgisi e-posta ile iletilir.
 - **İade:** 14 gün içinde, ürünün kullanılmamış ve ambalajının açılmamış olması şartıyla.
 - **İndirim:** Yeni müşteriler bültene kaydolduklarında ilk siparişlerinde %15 indirim kullanır.

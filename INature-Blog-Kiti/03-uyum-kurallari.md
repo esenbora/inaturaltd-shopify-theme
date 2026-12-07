@@ -45,7 +45,7 @@ Bir metin, güneş koruma faktörü içermeyen bir yağ için hızlı bronzlaşm
 
 Sitede *"£20 üstü siparişlerde ücretsiz hediye"* vaadi altı ayrı yerde duruyordu. Uygun on yedi siparişin hiçbirinde hediye gönderilmemişti. Vaat kaldırıldı.
 
-**Kural:** kampanya, hediye, çekiliş veya indirim vaadi yazılmaz. Yalnızca `01-marka-ve-ses.md` dosyasında listelenen kalıcı koşullar (£20 üzeri ücretsiz kargo, 14 gün iade, yeni üye %15) yazılabilir.
+**Kural:** kampanya, hediye, çekiliş veya indirim vaadi yazılmaz. Yalnızca `01-marka-ve-ses.md` dosyasında listelenen kalıcı koşullar (£25 ve üzeri ücretsiz kargo, 14 gün iade, yeni üye %15) yazılabilir.
 
 ### 4. Rakiplere verilen bağlantılar
 
