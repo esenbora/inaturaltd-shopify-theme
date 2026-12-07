@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { BlogGenerator } from "blog-automation";
+import { failureSummary, writeWithGate } from "./gated-write.js";
 import { PERMANENT_SYSTEM_PROMPT, buildTopicOverride } from "./prompt.js";
 import {
   markProcessed,
@@ -80,6 +81,9 @@ async function main(): Promise<void> {
 
   let ledger = scrapeResult.ledger;
   let failures = 0;
+  // Read once per run, then grown with each article this run creates, so two
+  // source posts on the same topic in one batch are caught too.
+  let existingTitles: string[] | null | undefined;
 
   for (const post of scrapeResult.posts) {
     try {
@@ -116,33 +120,48 @@ async function main(): Promise<void> {
         },
       });
 
-      const result = await generator.run({
-        topicOverride: buildTopicOverride(post),
-        withImages: false,
-        localize: false,
-      });
+      if (existingTitles === undefined) existingTitles = await storage.listArticleTitles();
 
-      if (!result.success) {
-        failures += 1;
-        console.error(`[blog-engine] Generation failed: ${result.error ?? "unknown error"}`);
-        continue;
+      // Up to four model calls per post: write, list claims, and once more each
+      // if the first draft fails the gate.
+      const drafted = await writeWithGate(
+        {
+          write: (topicOverride) =>
+            generator.content.generate({
+              title_en: topicOverride,
+              category: "Custom",
+              subcategory: null,
+              outline: null,
+            }),
+          llm: generator.llm,
+        },
+        { topicOverride: buildTopicOverride(post), sourceHtml: post.html_tr, existing: existingTitles }
+      );
+
+      const needsReview = drafted.gate.verdict !== "PASS";
+      console.info(
+        `[blog-engine] Gate ${drafted.gate.verdict} after ${drafted.attempts} attempt(s) for "${drafted.post.title}"`
+      );
+      if (needsReview) {
+        console.warn(`[blog-engine] Needs review: ${failureSummary(drafted.gate)}`);
       }
+      for (const warning of drafted.gate.warnings) console.warn(`[blog-engine] Gate warning: ${warning}`);
 
-      const savedPost = result.posts.find((item) => item.language === "en") ?? result.posts[0];
-      if (!savedPost) {
-        failures += 1;
-        console.error("[blog-engine] Generation succeeded but no saved post was returned");
-        continue;
-      }
+      const articleId = await storage.saveGatedPost(drafted.post, needsReview);
+      if (existingTitles) existingTitles = [...existingTitles, drafted.post.title];
 
+      // A HUMAN draft is marked processed too: it exists in Shopify, hidden and
+      // tagged, and rewriting it every week would only spend the client's credit.
       if (dryRun) {
         console.info(
-          `[dry-run] Would mark processed after Shopify article ${savedPost.id}; ledger unchanged`
+          `[dry-run] Would mark processed after Shopify article ${articleId}; ledger unchanged`
         );
       } else {
-        ledger = markProcessed(ledger, post, savedPost.id);
+        ledger = markProcessed(ledger, post, articleId);
         await saveProcessedLedger(ledger, ledgerPath);
-        console.info(`[blog-engine] Published Shopify article ${savedPost.id}`);
+        console.info(
+          `[blog-engine] Created ${needsReview ? "needs-review" : "gate-passed"} Shopify article ${articleId}`
+        );
       }
 
       await sleep(publishDelayMs);

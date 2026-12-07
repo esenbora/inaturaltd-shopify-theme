@@ -2,7 +2,11 @@
 // Source of truth: INature-Blog-Kiti/01-marka-ve-ses.md and 03-uyum-kurallari.md.
 // Where the kit is ambiguous the stricter reading is used (see comments).
 
+import { FREE_SHIPPING_MIN_GBP } from "../store-facts.js";
 import { type Failure, clip, normalizeForMatch, splitSentences } from "./text.js";
+
+/** The live threshold (store-facts.ts). The kit's £20 is out of date and now fails. */
+const SHIPPING_THRESHOLD = new RegExp(`£\\s?${FREE_SHIPPING_MIN_GBP}(?:\\.00)?(?!\\d)(?![.,]\\d)`);
 
 /** 03-uyum-kurallari.md says "rakip marka adı anılmaz" but lists no names. Add names here. */
 export const COMPETITOR_BRANDS: readonly string[] = [];
@@ -150,14 +154,15 @@ export function checkRules(body: string): Failure[] {
     const url = URL_RE.exec(s);
     if (url) out.push(fail("text:domain-or-url", s, `"${url[0]}": domain names and URLs stay out of body text (links go in markdown/HTML href)`));
 
-    // Campaign, gift, discount: only the permanent conditions (free shipping over £20, 14-day returns, 15% newsletter).
+    // Campaign, gift, discount: only the permanent conditions (free shipping over the
+    // store threshold, 14-day returns, 15% newsletter).
     const promo = PROMO.exec(s);
     if (promo) {
       const newsletter15 = /15\s?%/.test(s) && /(new (customer|member)s?|newsletter|first order|sign(ing)? up|subscribe)/i.test(s);
       if (!newsletter15) out.push(fail("promo:campaign-gift-discount", s, `"${promo[0]}": only the permanent store conditions may be mentioned`));
     }
     const ship = FREE_SHIPPING.exec(s);
-    if (ship && !/£\s?20\b/.test(s)) out.push(fail("promo:free-shipping-condition", s, `"${ship[0]}" is only valid as free shipping on orders over £20`));
+    if (ship && !SHIPPING_THRESHOLD.test(s)) out.push(fail("promo:free-shipping-condition", s, `"${ship[0]}" is only valid as free shipping on orders of £${FREE_SHIPPING_MIN_GBP} or more`));
 
     const tan = TANNING.exec(s);
     if (tan) out.push(fail("sun:tanning", s, `"${tan[0]}": tanning is never encouraged; stricter reading flags avoid-tanning sentences too`));

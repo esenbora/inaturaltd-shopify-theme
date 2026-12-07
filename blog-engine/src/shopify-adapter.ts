@@ -112,6 +112,7 @@ export class ShopifyAdapter implements StorageAdapter {
     languageGroupId: string;
     coverImageUrl: string | null;
     source: "auto" | "manual";
+    needsReview?: boolean;
   }): Promise<string> {
     const coverImageUrl = input.coverImageUrl ?? this.coverImageUrl;
     const blogId = await this.ensureBlog();
@@ -122,14 +123,14 @@ export class ShopifyAdapter implements StorageAdapter {
         `[dry-run] Would publish Shopify article "${input.post.title}" to blog ${blogId}`
       );
       console.info(
-        `[dry-run] Tags: ${input.post.tags.join(", ")}; cover: ${coverImageUrl ?? "none"}`
+        `[dry-run] Tags: ${articleTags(input.post.tags, input.needsReview ?? false).join(", ")}; cover: ${coverImageUrl ?? "none"}`
       );
       this.posts.set(id, toStoredPost(id, input, coverImageUrl));
       return id;
     }
 
     const payload = {
-      article: articlePayload(input.post, coverImageUrl),
+      article: articlePayload(input.post, coverImageUrl, input.needsReview ?? false),
     };
     const data = await this.requestShopify(
       "POST",
@@ -139,6 +140,48 @@ export class ShopifyAdapter implements StorageAdapter {
     const id = parseArticleId(data);
     this.posts.set(id, toStoredPost(id, input, coverImageUrl));
     return id;
+  }
+
+  /**
+   * Saves a draft that went through the quality gate. A draft the gate sent to
+   * a human is always created hidden and tagged NEEDS_REVIEW_TAG, whatever
+   * AUTO_PUBLISH says.
+   */
+  async saveGatedPost(post: BlogPostContent, needsReview: boolean): Promise<string> {
+    return this.savePost({
+      post,
+      language: "en",
+      languageGroupId: randomUUID(),
+      coverImageUrl: null,
+      source: "manual",
+      needsReview,
+    });
+  }
+
+  /**
+   * Titles and handles of every article on the blog, hidden drafts included,
+   * for the gate's duplicate check. Null under DRY_RUN, where Shopify is never
+   * called, so the check reports NOT RUN instead of comparing against nothing.
+   */
+  async listArticleTitles(): Promise<string[] | null> {
+    if (this.dryRun) return null;
+    const blogId = await this.ensureBlog();
+    const out: string[] = [];
+    let sinceId = "0";
+    for (;;) {
+      const data = await this.requestShopify(
+        "GET",
+        `/blogs/${encodeURIComponent(blogId)}/articles.json?limit=250&published_status=any&fields=id,title,handle&since_id=${sinceId}`
+      );
+      const page = parseArticleList(data);
+      for (const a of page) {
+        if (a.title) out.push(a.title);
+        if (a.handle) out.push(a.handle);
+      }
+      const last = page.at(-1);
+      if (page.length < 250 || !last) return out;
+      sinceId = last.id;
+    }
   }
 
   async getPostByLanguage(
@@ -241,7 +284,11 @@ export class ShopifyAdapter implements StorageAdapter {
   }
 }
 
-function articlePayload(post: BlogPostContent, coverImageUrl: string | null): Record<string, unknown> {
+function articlePayload(
+  post: BlogPostContent,
+  coverImageUrl: string | null,
+  needsReview: boolean
+): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     title: post.title,
     // Without this Shopify bylines the article "Shopify API", after the client
@@ -250,10 +297,11 @@ function articlePayload(post: BlogPostContent, coverImageUrl: string | null): Re
     author: (process.env.ARTICLE_AUTHOR ?? "INATURE Team").trim(),
     body_html: post.content,
     summary_html: post.excerpt,
-    tags: articleTags(post.tags).join(","),
+    tags: articleTags(post.tags, needsReview).join(","),
     // Draft-first by default: generated posts land HIDDEN for human review/editing,
     // then are made visible from the Shopify admin. Set AUTO_PUBLISH=true to publish live.
-    published: process.env.AUTO_PUBLISH === "true",
+    // A draft the gate sent to a human never goes live on its own.
+    published: !needsReview && process.env.AUTO_PUBLISH === "true",
     metafields: [
       {
         namespace: "global",
@@ -317,6 +365,20 @@ function parseBlogRecord(value: unknown): ShopifyBlog | null {
   return id ? { id, handle, title } : null;
 }
 
+function parseArticleList(data: unknown): { id: string; title: string; handle: string }[] {
+  if (!isRecord(data) || !Array.isArray(data.articles)) {
+    throw new Error("Shopify returned invalid article list response");
+  }
+  return data.articles.flatMap((a: unknown) => {
+    if (!isRecord(a)) return [];
+    const id = stringifyId(a.id);
+    if (!id) return [];
+    const title = typeof a.title === "string" ? a.title : "";
+    const handle = typeof a.handle === "string" ? a.handle : "";
+    return [{ id, title, handle }];
+  });
+}
+
 function parseArticleId(data: unknown): string {
   if (!isRecord(data) || !isRecord(data.article)) {
     throw new Error("Shopify returned invalid article response");
@@ -345,10 +407,21 @@ function normalizeShopDomain(shop: string): string {
  */
 const AI_ASSISTED_TAG = "ai-assisted";
 
-function articleTags(tags: string[]): string[] {
-  const cleaned = tags.map(cleanTag).filter(Boolean);
+/**
+ * Marks a draft the quality gate could not pass. Filter by it in Admin; the
+ * failures are in the run log. The theme keeps it out of the eyebrow and pills
+ * too, in case a draft is published with the tag still on.
+ */
+export const NEEDS_REVIEW_TAG = "needs-review";
+
+export function articleTags(tags: string[], needsReview = false): string[] {
+  const cleaned = tags
+    .map(cleanTag)
+    .filter(Boolean)
+    .filter((t) => t.toLowerCase() !== NEEDS_REVIEW_TAG);
   const flagged = cleaned.some((t) => t.toLowerCase() === AI_ASSISTED_TAG);
-  return flagged ? cleaned : [...cleaned, AI_ASSISTED_TAG];
+  const withAi = flagged ? cleaned : [...cleaned, AI_ASSISTED_TAG];
+  return needsReview ? [...withAi, NEEDS_REVIEW_TAG] : withAi;
 }
 
 function cleanTag(tag: string): string {

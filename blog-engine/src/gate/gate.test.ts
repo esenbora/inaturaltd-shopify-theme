@@ -157,6 +157,14 @@ describe("rules", () => {
     assert.ok(rulesFor("Enjoy free delivery today.").includes("promo:free-shipping-condition"));
   });
 
+  test("free shipping is only allowed with the live £25 threshold", () => {
+    assert.ok(!rulesFor("Enjoy free UK shipping on orders of £25 or more.").includes("promo:free-shipping-condition"));
+    assert.ok(!rulesFor("Free UK shipping on orders over £25.00.").includes("promo:free-shipping-condition"));
+    // The kit's old £20 figure is wrong now, and £250 is not £25.
+    assert.ok(rulesFor("Enjoy free UK shipping on orders over £20.").includes("promo:free-shipping-condition"));
+    assert.ok(rulesFor("Free UK shipping on orders over £250.").includes("promo:free-shipping-condition"));
+  });
+
   test("URLs in body text fail but href links are fine", () => {
     assert.ok(rulesFor("Visit inatureltd.co.uk for more.").includes("text:domain-or-url"));
     assert.ok(rulesFor("See https://inatureltd.co.uk/products/x now.").includes("text:domain-or-url"));

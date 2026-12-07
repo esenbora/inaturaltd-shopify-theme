@@ -13,7 +13,7 @@
     "start": "node dist/run.js",
     "dev": "tsx src/run.ts",
     "gate": "node dist/gate/cli.js",
-    "test": "npm run build && node --test dist/gate/*.test.js"
+    "test": "npm run build && node --test dist/*.test.js dist/gate/*.test.js"
   },
   "dependencies": {
     "blog-automation": "github:pandnyr/blog-automation#cbbe8955f048a324015de3f3e221912bad7f2019",
