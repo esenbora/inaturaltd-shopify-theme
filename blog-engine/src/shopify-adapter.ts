@@ -7,6 +7,7 @@ import type {
   StorageAdapter,
   StoredPost,
 } from "blog-automation";
+import type { ProductSource } from "./topics.js";
 
 const DEFAULT_API_VERSION = "2024-10";
 const DEFAULT_BLOG_TITLE = "Journal";
@@ -182,6 +183,20 @@ export class ShopifyAdapter implements StorageAdapter {
       if (page.length < 250 || !last) return out;
       sinceId = last.id;
     }
+  }
+
+  /**
+   * Live title and description of each active product, for demand topics.
+   * A read, so it runs under DRY_RUN too whenever a token is available.
+   */
+  async fetchProductsByHandle(handles: string[]): Promise<ProductSource[]> {
+    if (!this.accessToken) throw new Error("A Shopify token is needed to read product data");
+    const query = handles.map((h) => `handle:"${h.replace(/"/g, "")}"`).join(" OR ");
+    const data = await this.requestShopify("POST", "/graphql.json", {
+      query: `query Products($q: String!, $n: Int!) { products(first: $n, query: $q) { nodes { handle title status descriptionHtml } } }`,
+      variables: { q: query, n: Math.min(handles.length, 50) },
+    });
+    return parseProductSources(data);
   }
 
   async getPostByLanguage(
@@ -376,6 +391,22 @@ function parseArticleList(data: unknown): { id: string; title: string; handle: s
     const title = typeof a.title === "string" ? a.title : "";
     const handle = typeof a.handle === "string" ? a.handle : "";
     return [{ id, title, handle }];
+  });
+}
+
+/** GraphQL answers 200 with an errors array, so check it before the data. */
+function parseProductSources(data: unknown): ProductSource[] {
+  if (isRecord(data) && Array.isArray(data.errors) && data.errors.length > 0) {
+    throw new Error(`Shopify product query failed: ${safeShopifyError(JSON.stringify(data.errors))}`);
+  }
+  const products = isRecord(data) && isRecord(data.data) && isRecord(data.data.products) ? data.data.products : null;
+  if (!products || !Array.isArray(products.nodes)) {
+    throw new Error("Shopify returned invalid product list response");
+  }
+  return products.nodes.flatMap((p: unknown) => {
+    if (!isRecord(p) || p.status !== "ACTIVE") return [];
+    if (typeof p.handle !== "string" || typeof p.title !== "string" || typeof p.descriptionHtml !== "string") return [];
+    return [{ handle: p.handle, title: p.title, descriptionHtml: p.descriptionHtml }];
   });
 }
 

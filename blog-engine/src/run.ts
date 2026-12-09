@@ -6,10 +6,19 @@ import {
   markProcessed,
   saveProcessedLedger,
   scrapeNewHemnaturePosts,
+  type ScrapedPost,
   type ScrapeOptions,
 } from "./scraper.js";
 import { ShopifyAdapter } from "./shopify-adapter.js";
 import { resolveShopifyToken } from "./shopify-token.js";
+import {
+  buildDemandBrief,
+  demandPost,
+  interleave,
+  loadDemandTopics,
+  pendingDemandTopics,
+  type DemandTopic,
+} from "./topics.js";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const DEFAULT_BATCH = 2;
@@ -36,17 +45,27 @@ async function main(): Promise<void> {
     `[blog-engine] Discovered ${scrapeResult.discoveredCount}; skipped ${scrapeResult.skippedProcessedCount}; queued ${scrapeResult.posts.length}`
   );
 
-  if (scrapeResult.posts.length === 0) {
+  // Search-demand topics and Hemnature posts take turns, so a run of new
+  // source posts cannot push the demand queue back, and the other way round.
+  const pendingTopics = pendingDemandTopics(loadDemandTopics(), scrapeResult.ledger);
+  const queue = interleave<QueueItem>(
+    pendingTopics.map((topic) => ({ kind: "topic", topic })),
+    scrapeResult.posts.map((post) => ({ kind: "source", post })),
+    batch
+  );
+  console.info(
+    `[blog-engine] Demand topics pending ${pendingTopics.length}; this run writes ${queue.length} article(s)`
+  );
+
+  if (queue.length === 0) {
     return;
   }
 
   const openrouterKey = readEnv("OPENROUTER_API_KEY");
   if (!openrouterKey) {
     if (dryRun) {
-      for (const post of scrapeResult.posts) {
-        console.info(
-          `[dry-run] Would translate "${post.title_tr}" and publish to Shopify (${post.url})`
-        );
+      for (const item of queue) {
+        console.info(`[dry-run] Would write "${itemLabel(item)}" as a hidden Shopify draft`);
       }
       console.info("[dry-run] OPENROUTER_API_KEY missing; generation skipped without publishing.");
       return;
@@ -85,9 +104,9 @@ async function main(): Promise<void> {
   // source posts on the same topic in one batch are caught too.
   let existingTitles: string[] | null | undefined;
 
-  for (const post of scrapeResult.posts) {
+  for (const item of queue) {
     try {
-      console.info(`[blog-engine] Generating UK article for "${post.title_tr}"`);
+      console.info(`[blog-engine] Generating UK article for "${itemLabel(item)}"`);
       const shopifyConfig: ConstructorParameters<typeof ShopifyAdapter>[0] = {
         shop: shopifyShop,
         accessToken: shopifyToken,
@@ -97,11 +116,12 @@ async function main(): Promise<void> {
         // photo in the Shopify admin before publishing the draft (no AI images, and we do not
         // hotlink the Hemnature source image). Set USE_SOURCE_COVER=true to seed the draft with
         // the source image as a placeholder instead.
-        coverImageUrl: useSourceCover ? post.cover_image_url : null,
+        coverImageUrl: useSourceCover && item.kind === "source" ? item.post.cover_image_url : null,
       };
       if (shopifyBlogId) shopifyConfig.blogId = shopifyBlogId;
 
       const storage = new ShopifyAdapter(shopifyConfig);
+      const { post, brief } = await draftInput(item, storage);
       const generator = new BlogGenerator({
         openrouterKey,
         falKey,
@@ -114,7 +134,7 @@ async function main(): Promise<void> {
         sourceLanguage: "en",
         llm: {
           defaultModel: openrouterModel,
-          referer: "https://inature.co.uk",
+          referer: "https://inatureltd.co.uk",
           appTitle: "INature Blog Engine",
           maxRetries: 2,
         },
@@ -135,7 +155,7 @@ async function main(): Promise<void> {
             }),
           llm: generator.llm,
         },
-        { topicOverride: buildTopicOverride(post), sourceHtml: post.html_tr, existing: existingTitles }
+        { topicOverride: brief, sourceHtml: post.html_tr, existing: existingTitles }
       );
 
       const needsReview = drafted.gate.verdict !== "PASS";
@@ -180,6 +200,22 @@ void main().catch((error) => {
   console.error(`[blog-engine] Fatal: ${errorMessage(error)}`);
   process.exitCode = 1;
 });
+
+type QueueItem = { kind: "topic"; topic: DemandTopic } | { kind: "source"; post: ScrapedPost };
+
+function itemLabel(item: QueueItem): string {
+  return item.kind === "topic" ? item.topic.title : item.post.title_tr;
+}
+
+/** A demand topic's source is the live product data; a Hemnature post brings its own. */
+async function draftInput(
+  item: QueueItem,
+  storage: ShopifyAdapter
+): Promise<{ post: ScrapedPost; brief: string }> {
+  if (item.kind === "source") return { post: item.post, brief: buildTopicOverride(item.post) };
+  const post = demandPost(item.topic, await storage.fetchProductsByHandle(item.topic.products));
+  return { post, brief: buildDemandBrief(item.topic, post) };
+}
 
 function readEnv(name: string): string | undefined {
   const value = process.env[name]?.trim();

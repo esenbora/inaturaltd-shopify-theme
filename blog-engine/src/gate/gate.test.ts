@@ -157,6 +157,12 @@ describe("rules", () => {
     assert.ok(rulesFor("Enjoy free delivery today.").includes("promo:free-shipping-condition"));
   });
 
+  test("competitor brands fail, everyday words that are also brands do not", () => {
+    assert.ok(rulesFor("Unlike Sudocrem, this gel is light.").includes("brand:competitor"));
+    assert.ok(rulesFor("Many parents use childs farm products.").includes("brand:competitor"));
+    assert.ok(!rulesFor("A simple routine helps fussy toddlers.").includes("brand:competitor"));
+  });
+
   test("free shipping is only allowed with the live £25 threshold", () => {
     assert.ok(!rulesFor("Enjoy free UK shipping on orders of £25 or more.").includes("promo:free-shipping-condition"));
     assert.ok(!rulesFor("Free UK shipping on orders over £25.00.").includes("promo:free-shipping-condition"));

@@ -8,8 +8,53 @@ import { type Failure, clip, normalizeForMatch, splitSentences } from "./text.js
 /** The live threshold (store-facts.ts). The kit's £20 is out of date and now fails. */
 const SHIPPING_THRESHOLD = new RegExp(`£\\s?${FREE_SHIPPING_MIN_GBP}(?:\\.00)?(?!\\d)(?![.,]\\d)`);
 
-/** 03-uyum-kurallari.md says "rakip marka adı anılmaz" but lists no names. Add names here. */
-export const COMPETITOR_BRANDS: readonly string[] = [];
+/**
+ * 03-uyum-kurallari.md says "rakip marka adı anılmaz" but lists no names. These
+ * are the brands UK shoppers compare against in the categories INCIA sells:
+ * baby and family skincare, nappy care, nipple care, stretch marks, sun care,
+ * deodorant, lip care and laundry. Matched whole-word, case-insensitive, so brands that are
+ * also everyday words (Simple, Fussy) are left out: "a simple routine" would fail.
+ */
+export const COMPETITOR_BRANDS: readonly string[] = [
+  "Childs Farm",
+  "Child's Farm",
+  "Mustela",
+  "Aveeno",
+  "Weleda",
+  "Burt's Bees",
+  "Earth Mama",
+  "Bepanthen",
+  "Sudocrem",
+  "Metanium",
+  "Lansinoh",
+  "Medela",
+  "Bio-Oil",
+  "Palmer's",
+  "Cetaphil",
+  "CeraVe",
+  "E45",
+  "Nivea",
+  "Dove",
+  "Johnson's",
+  "Green People",
+  "Neal's Yard",
+  "Faith in Nature",
+  "Salt of the Earth",
+  "Wild Refill",
+  "Ecover",
+  "Surcare",
+  "Fairy Non Bio",
+  "Persil",
+  "Bambino Mio",
+  "Kit & Kin",
+  "Carmex",
+  "Blistex",
+  "La Roche-Posay",
+  "Ultrasun",
+  "Banana Boat",
+  "Piz Buin",
+  "Ambre Solaire",
+];
 
 /** Certificates the kit allows (01-marka-ve-ses.md, 03-uyum-kurallari.md). */
 export const ALLOWED_CERTS: readonly string[] = [
