@@ -97,6 +97,16 @@ describe("normalizePost", () => {
     ]);
   });
 
+  test("missing or mistyped writer fields read as empty instead of crashing", () => {
+    const broken = { title: "Baby shampoo guide", content: "<p>Body.</p>", tags: undefined, excerpt: 3 } as unknown as BlogPostContent;
+    const out = normalizePost(broken);
+    assert.deepEqual(out.tags, []);
+    assert.equal(out.excerpt, "");
+    assert.equal(out.meta_title, "Baby shampoo guide | INature UK");
+    assert.deepEqual(normalizePost({ ...broken, tags: "Baby care, Sensitive skin" } as unknown as BlogPostContent).tags.length, 2);
+    assert.ok(rules(out).includes("kit:tags"), "the kit check asks for tags");
+  });
+
   test("content loses the h1, writer images and absolute store links", () => {
     const out = normalizePost(
       article('<h1>Title</h1>\n<p>Text <a href="https://www.inatureltd.co.uk/products/x">x</a></p>\n<p><img src="https://example.com/a.jpg" alt=""></p>\n<p>End</p>')

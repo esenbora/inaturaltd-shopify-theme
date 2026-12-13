@@ -43,15 +43,30 @@ const MONTHS = new Set(
 );
 const SLUG_STOP = new Set("a an and the for of to in on with your our how what why is are".split(" "));
 
+/**
+ * The writer's JSON is model output: a field can be missing or the wrong type
+ * (one real run returned no tags at all). Missing reads as empty, so the kit
+ * check reports it and the revision asks for it, instead of the run crashing.
+ */
 export function normalizePost(post: BlogPostContent): BlogPostContent {
+  const raw = post as unknown as Record<string, unknown>;
+  const text = (key: keyof BlogPostContent): string => (typeof raw[key] === "string" ? (raw[key] as string) : "");
+  const title = text("title").trim();
   return {
     ...post,
-    title: post.title.trim(),
-    content: normalizeContent(post.content),
-    meta_title: metaTitle(post.meta_title || post.title),
-    slug: articleSlug(post.slug, post.title),
-    tags: kitTags(post.tags),
+    title,
+    excerpt: text("excerpt"),
+    content: normalizeContent(text("content")),
+    meta_title: metaTitle(text("meta_title") || title),
+    meta_description: text("meta_description"),
+    slug: articleSlug(text("slug"), title),
+    tags: kitTags(writerTags(raw.tags)),
   };
+}
+
+function writerTags(tags: unknown): string[] {
+  if (typeof tags === "string") return tags.split(/[,;]/);
+  return Array.isArray(tags) ? tags.filter((t): t is string => typeof t === "string") : [];
 }
 
 /** Shopify prints the title, and images come from the store, never the writer. */
