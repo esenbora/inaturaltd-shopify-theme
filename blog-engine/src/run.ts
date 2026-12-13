@@ -26,6 +26,13 @@ const DEFAULT_MIN_WORDS = 900;
 const DEFAULT_PUBLISH_DELAY_MS = 1_250;
 
 async function main(): Promise<void> {
+  // Pausing through railway.json would take a deploy, and a service without a
+  // cron schedule runs its start command on every deploy. A variable is safer.
+  if (readBooleanEnv("BLOG_CRON_PAUSED", false)) {
+    console.info("[blog-engine] Paused (BLOG_CRON_PAUSED=true); nothing scraped or written.");
+    return;
+  }
+
   const dryRun = readBooleanEnv("DRY_RUN", false);
   const batch = readPositiveIntegerEnv("BATCH", DEFAULT_BATCH);
   const ledgerPath = readEnv("PROCESSED_LEDGER_PATH");
