@@ -253,6 +253,17 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/** The text of a failure that is about the whole draft, not one sentence in it. */
+export const WHOLE_DRAFT = "(whole draft)";
+
+/**
+ * Rules for a short field (excerpt, meta, alt text): the sentence rules only.
+ * The whole-draft requirements, such as the GP sentence, belong to the body.
+ */
+export function checkFieldRules(text: string): Failure[] {
+  return checkRules(text).filter((f) => f.text !== WHOLE_DRAFT);
+}
+
 export function checkRules(body: string): Failure[] {
   const out: Failure[] = [];
   const sentences = splitSentences(body);
@@ -333,7 +344,7 @@ export function checkRules(body: string): Failure[] {
   }
 
   // Whole-draft requirements.
-  const whole = "(whole draft)";
+  const whole = WHOLE_DRAFT;
   if (SUN_TOPIC.test(body)) {
     // 03: sun text must stress SPF value, reapplication and shade.
     if (!/\bspf\b/i.test(body)) out.push(fail("sun:missing-spf", whole, "sun topic without an SPF value"));

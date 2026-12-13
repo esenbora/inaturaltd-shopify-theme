@@ -7,6 +7,7 @@
 import type { BlogPostContent } from "blog-automation";
 import { ALLOWED_TAGS, COLLECTIONS, DEODORANT_GUIDE, entryForHandle } from "./catalogue.js";
 import { clip, decodeEntities, htmlToText, splitSentences, type Failure } from "./gate/text.js";
+import { checkFieldRules } from "./gate/rules.js";
 
 export interface ProductImage {
   url: string;
@@ -150,7 +151,22 @@ function fieldFailures(post: BlogPostContent): Failure[] {
   if (post.tags.length < 2) {
     out.push(fail("tags", post.tags.join(", "), `Use 2 to 4 tags, only from: ${ALLOWED_TAGS.join(", ")}.`));
   }
-  return out;
+  return [...out, ...shortFieldFailures(post)];
+}
+
+/**
+ * The gate reads the title and body only, but the excerpt shows on the blog
+ * page and the meta fields in search results, so the brand rules apply there too.
+ */
+function shortFieldFailures(post: BlogPostContent): Failure[] {
+  const fields: [string, string][] = [
+    ["excerpt", post.excerpt],
+    ["meta title", post.meta_title],
+    ["meta description", post.meta_description],
+  ];
+  return fields.flatMap(([name, text]) =>
+    checkFieldRules(htmlToText(text ?? "")).map((f) => ({ ...f, detail: `${f.detail} (in the ${name})` }))
+  );
 }
 
 function structureFailures(html: string): Failure[] {

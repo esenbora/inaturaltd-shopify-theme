@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { ContentGenerator } from "blog-automation";
+import { sourceCoverage } from "./coverage.js";
 import { decorate } from "./decorate.js";
 import { failureSummary, writeWithGate } from "./gated-write.js";
 import type { KitContext } from "./kit-checks.js";
@@ -12,7 +13,7 @@ import {
   type ScrapedPost,
   type ScrapeOptions,
 } from "./scraper.js";
-import { ShopifyAdapter } from "./shopify-adapter.js";
+import { ShopifyAdapter, type ArticleSummary } from "./shopify-adapter.js";
 import { resolveShopifyToken } from "./shopify-token.js";
 import { planDemandTopics, storeLinkBrief } from "./store-context.js";
 import {
@@ -44,9 +45,9 @@ async function main(): Promise<void> {
   const blogUrl = readEnv("SOURCE_BLOG_URL");
   const sitemapUrl = readEnv("SOURCE_SITEMAP_URL");
 
-  const scrapeOptions: ScrapeOptions = {
-    limit: batch,
-  };
+  // Every unprocessed source post is a candidate: one the blog already covers
+  // is skipped below, and the next one takes its place in the batch.
+  const scrapeOptions: ScrapeOptions = {};
   if (blogUrl) scrapeOptions.blogUrl = blogUrl;
   if (sitemapUrl) scrapeOptions.sitemapUrl = sitemapUrl;
   if (ledgerPath) scrapeOptions.ledgerPath = ledgerPath;
@@ -98,10 +99,10 @@ async function main(): Promise<void> {
   const queue = interleave<QueueItem>(
     pendingTopics.map((topic) => ({ kind: "topic", topic })),
     scrapeResult.posts.map((post) => ({ kind: "source", post })),
-    batch
+    pendingTopics.length + scrapeResult.posts.length
   );
   console.info(
-    `[blog-engine] Demand topics pending ${pendingTopics.length}; this run writes ${queue.length} article(s)`
+    `[blog-engine] Demand topics pending ${pendingTopics.length}; this run writes up to ${Math.min(batch, queue.length)} article(s)`
   );
 
   if (queue.length === 0) {
@@ -111,7 +112,7 @@ async function main(): Promise<void> {
   const openrouterKey = readEnv("OPENROUTER_API_KEY");
   if (!openrouterKey) {
     if (dryRun) {
-      for (const item of queue) {
+      for (const item of queue.slice(0, batch)) {
         console.info(`[dry-run] Would write "${itemLabel(item)}" as a hidden Shopify draft`);
       }
       console.info("[dry-run] OPENROUTER_API_KEY missing; generation skipped without publishing.");
@@ -136,6 +137,10 @@ async function main(): Promise<void> {
   // Read once per run, then grown with each article this run creates, so two
   // source posts on the same topic in one batch are caught too.
   let existingTitles: string[] | null = articles ? articles.flatMap((a) => [a.title, a.handle].filter(Boolean)) : null;
+  // Hidden drafts count too: a second draft on the same topic wastes a write.
+  let knownArticles: ArticleSummary[] | null = articles;
+  // Writes attempted, failed ones included, so an outage cannot walk the whole queue.
+  let attempted = 0;
 
   const llm = new PatientClient({
     apiKey: openrouterKey,
@@ -151,8 +156,32 @@ async function main(): Promise<void> {
   const content = new ContentGenerator({ llm, permanentPrompt: PERMANENT_SYSTEM_PROMPT, minWords });
 
   for (const item of queue) {
+    if (attempted >= batch) break;
+    attempted += 1;
     llm.takeUsage();
     try {
+      if (item.kind === "source" && knownArticles) {
+        const coverage = await sourceCoverage(llm, item.post, knownArticles).catch((error: unknown) => {
+          // Writing it anyway could duplicate a live article; it stays out of
+          // the ledger, so next week's run checks it again.
+          console.warn(`[blog-engine] Coverage check failed for "${itemLabel(item)}", skipped this week:`, error);
+          return null;
+        });
+        if (!coverage) {
+          llm.takeUsage();
+          attempted -= 1;
+          continue;
+        }
+        if (coverage.coveredBy) {
+          const used = llm.takeUsage();
+          console.info(
+            `[blog-engine] Skipped "${itemLabel(item)}": the blog already covers it in ${coverage.coveredBy}` +
+              ` (${coverage.reason}; ${used.prompt} prompt + ${used.completion} completion tokens)`
+          );
+          attempted -= 1;
+          continue;
+        }
+      }
       console.info(`[blog-engine] Generating UK article for "${itemLabel(item)}"`);
       // The cover comes from the featured product's own gallery (no AI images,
       // no stock photos, no hotlinked Hemnature image). USE_SOURCE_COVER=true
@@ -178,24 +207,31 @@ async function main(): Promise<void> {
         { topicOverride: brief, sourceHtml: post.html_tr, existing: existingTitles, kit }
       );
 
-      const needsReview = drafted.gate.verdict !== "PASS";
       const used = llm.takeUsage();
       console.info(
         `[blog-engine] Gate ${drafted.gate.verdict} after ${drafted.attempts} attempt(s) for "${drafted.post.title}"` +
           ` (${used.prompt} prompt + ${used.completion} completion tokens)`
       );
-      if (needsReview) {
+      if (drafted.gate.verdict !== "PASS") {
         console.warn(`[blog-engine] Needs review: ${failureSummary(drafted.gate)}`);
       }
       for (const warning of drafted.gate.warnings) console.warn(`[blog-engine] Gate warning: ${warning}`);
 
       // Images and the product box go in after the gate: they come from the
-      // store, so there is nothing in them for the gate to judge.
+      // store, and decorate checks the store wording they carry itself.
       const decorated = products ? decorate(drafted.post.content, products) : null;
       for (const note of decorated?.notes ?? []) console.info(`[blog-engine] Review note: ${note}`);
+      const problems = decorated
+        ? decorated.problems
+        : ["The store's products could not be read, so the draft has no cover, image or product box."];
+      for (const problem of problems) console.warn(`[blog-engine] Needs review: ${problem}`);
+      const needsReview = drafted.gate.verdict !== "PASS" || problems.length > 0;
       const article = decorated ? { ...drafted.post, content: decorated.content } : drafted.post;
       const articleId = await storage.saveGatedPost(article, needsReview, decorated?.cover ?? null);
       if (existingTitles) existingTitles = [...existingTitles, drafted.post.title];
+      if (knownArticles) {
+        knownArticles = [...knownArticles, { title: drafted.post.title, handle: drafted.post.slug, published: false }];
+      }
 
       // A HUMAN draft is marked processed too: it exists in Shopify, hidden and
       // tagged, and rewriting it every week would only spend the client's credit.

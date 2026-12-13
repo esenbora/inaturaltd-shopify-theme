@@ -4,6 +4,7 @@
 // the end of that section. Cover and in-text image are always different files.
 
 import { entryForHandle } from "./catalogue.js";
+import { checkFieldRules } from "./gate/rules.js";
 import type { ProductImage, ProductInfo } from "./kit-checks.js";
 
 export interface Decorated {
@@ -13,16 +14,29 @@ export interface Decorated {
   featured: string | null;
   /** Things a reviewer should know, for the run log. */
   notes: string[];
+  /**
+   * Why the draft cannot go out as it is: the kit wants a cover, an in-text
+   * product image and a product box on every article, and the store's own
+   * wording in them to keep the brand rules. Any entry tags it needs-review.
+   */
+  problems: string[];
 }
 
-const PRODUCT_HREF = /href\s*=\s*["']\/products\/([a-z0-9-]+)\/?["']/gi;
+// The kit check accepts ?variant= and #anchor links, so the image step must too.
+const PRODUCT_HREF = /href\s*=\s*["']\/products\/([a-z0-9-]+)\/?(?:[?#][^"']*)?["']/gi;
 
 export function decorate(content: string, products: Map<string, ProductInfo>): Decorated {
   const linked = [...content.matchAll(PRODUCT_HREF)].map((m) => ({ handle: (m[1] ?? "").toLowerCase(), at: m.index ?? 0 }));
   const first = linked.find((l) => products.get(l.handle)?.inStock);
   const product = first ? products.get(first.handle) : undefined;
   if (!first || !product) {
-    return { content, cover: null, featured: null, notes: ["No in-stock product is linked, so the draft has no cover, image or product box."] };
+    return {
+      content,
+      cover: null,
+      featured: null,
+      notes: [],
+      problems: ["No in-stock product is linked, so the draft has no cover, image or product box."],
+    };
   }
 
   const others = [...new Set(linked.map((l) => l.handle))]
@@ -33,8 +47,10 @@ export function decorate(content: string, products: Map<string, ProductInfo>): D
   const cover = pickCover(product, others, inline?.url ?? null);
   const notes = ["Check the cover: it is picked from the product gallery by file name."];
   const inText = inline && inline.url !== cover?.url ? inline : null;
-  if (!inText) notes.push("The product has no second image, so the article body has no in-text image; a new photo is needed.");
-  if (!cover) notes.push("No product image found for the cover.");
+  const problems: string[] = [];
+  if (!inText) problems.push("The product has no second image, so the article body has no in-text image; a new photo is needed.");
+  if (!cover) problems.push("No product image found for the cover.");
+  problems.push(...storeWording(product, [inText?.alt, cover?.alt]));
 
   // The box goes in first because it sits later in the string than the image.
   const next = content.slice(first.at).search(/<h2\b/i);
@@ -44,7 +60,21 @@ export function decorate(content: string, products: Map<string, ProductInfo>): D
     const at = blockStart(html, first.at);
     html = `${html.slice(0, at)}<p><img src="${withWidth(inText.url, 1200)}" alt="${escapeAttr(inText.alt)}" loading="lazy"></p>\n${html.slice(at)}`;
   }
-  return { content: html, cover, featured: product.handle, notes };
+  return { content: html, cover, featured: product.handle, notes, problems };
+}
+
+/**
+ * The product title, blurb and alt texts go into the article unseen by the gate.
+ * The blurb sits under the title in the box, so it is read with the title: a
+ * line like "A COSMOS Organic certified deodorant" names its product there.
+ */
+function storeWording(product: ProductInfo, alts: (string | undefined)[]): string[] {
+  const blurb = entryForHandle(product.handle)?.blurb;
+  const box = blurb ? `${product.title}: ${blurb}` : product.title;
+  const texts = [box, ...alts].filter((t): t is string => Boolean(t));
+  return [...new Set(texts)].flatMap((text) =>
+    checkFieldRules(text).map((f) => `Store wording in the image or product box breaks ${f.rule}: ${f.detail} [${f.text}]`)
+  );
 }
 
 /** Sets show what is inside; a single product shows its main image. */

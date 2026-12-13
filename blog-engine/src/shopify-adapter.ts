@@ -343,7 +343,8 @@ function articlePayload(
     // that created it. That name then rides into the article's JSON-LD author
     // field, so it is a public byline, not just an admin-list detail.
     // The client named the byline on 13 Dec 2026; ARTICLE_AUTHOR overrides it.
-    author: (process.env.ARTICLE_AUTHOR ?? "Seyda Nur Ay Demir").trim(),
+    // An empty variable must not blank the byline, so || and not ??.
+    author: process.env.ARTICLE_AUTHOR?.trim() || "Seyda Nur Ay Demir",
     body_html: post.content,
     summary_html: post.excerpt,
     tags: articleTags(post.tags, needsReview).join(","),

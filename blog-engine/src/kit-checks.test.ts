@@ -11,7 +11,7 @@ const CDN = "https://cdn.shopify.com/s/files/1/0001/files";
 function product(handle: string, over: Partial<ProductInfo> = {}): ProductInfo {
   return {
     handle,
-    title: handle.replace(/-/g, " "),
+    title: handle.replace(/-/g, " ").replace(/^incia\b/, "INCIA"),
     inStock: true,
     featuredImage: `${CDN}/${handle}-main.jpg?v=1`,
     images: [
@@ -129,6 +129,25 @@ describe("checkKit", () => {
     for (const r of ["kit:title-length", "kit:meta-description-length", "kit:tags", "kit:faq-missing"]) assert.ok(got.includes(r), `${r} in ${got}`);
   });
 
+  test("the brand rules reach the excerpt and meta fields, not just the body", () => {
+    const got = checkKit(
+      article(GOOD, {
+        excerpt: "A clinically proven routine for underarms.",
+        meta_title: "Safe deodorant for sensitive skin | INature UK",
+      }),
+      CTX
+    );
+    const excerpt = got.find((f) => f.rule === "medical:clinically-proven");
+    assert.ok(excerpt, `clinically proven in ${got.map((f) => f.rule)}`);
+    assert.match(excerpt.detail, /\(in the excerpt\)$/);
+    assert.ok(got.some((f) => f.rule === "claim:safe" && f.detail.endsWith("(in the meta title)")));
+  });
+
+  test("a short field is not held to the body's whole-draft rules", () => {
+    // A baby excerpt would fail "needs the GP sentence" if the body rules applied whole.
+    assert.deepEqual(rules(article(GOOD, { excerpt: "How to care for a baby's skin after bath time." })), []);
+  });
+
   test("a FAQ with two questions fails", () => {
     const two = FAQ.replace(/<h3>How often[\s\S]*$/, "");
     assert.ok(rules(article(GOOD.replace(FAQ, two))).includes("kit:faq-count"));
@@ -192,6 +211,28 @@ describe("decorate", () => {
     assert.ok(box > link && box < nextH2, "box closes the product's section");
     assert.ok(out.cover);
     assert.notEqual(out.cover.url, `${CDN}/incia-natural-deodorant-for-sensitive-skin-main.jpg?v=1`, "cover differs from the in-text image");
+    assert.deepEqual(out.problems, [], "cover, image, box and store wording all present and clean");
+  });
+
+  test("a product link with a variant or an anchor still gets the image and box", () => {
+    for (const href of ["/products/incia-kids-lip-balm-orange?variant=123", "/products/incia-kids-lip-balm-orange#how-to-use"]) {
+      const out = decorate(`<p>Intro.</p>\n<p>Try the <a href="${href}">orange balm</a>.</p>\n<h2>Next</h2>`, PRODUCTS);
+      assert.equal(out.featured, "incia-kids-lip-balm-orange", href);
+      assert.match(out.content, /border:1px solid #E6DED1/, href);
+    }
+  });
+
+  test("a missing in-text image or cover is a problem, not just a note", () => {
+    const single = new Map([["solo", product("solo", { images: [{ url: `${CDN}/solo-main.jpg?v=1`, alt: "" }] })]]);
+    const out = decorate('<p>Intro.</p>\n<p>Use <a href="/products/solo">solo</a>.</p>', single);
+    assert.equal(out.problems.length, 1);
+    assert.match(out.problems[0] ?? "", /no in-text image/);
+  });
+
+  test("store wording that breaks a brand rule is a problem", () => {
+    const loud = new Map([["loud", product("loud", { title: "Clinically proven calming balm" })]]);
+    const out = decorate('<p>Intro.</p>\n<p>Use <a href="/products/loud">it</a>.</p>', loud);
+    assert.ok(out.problems.some((p) => p.includes("medical:clinically-proven")), out.problems.join("; "));
   });
 
   test("a set shows what is inside in the text and its lifestyle shot as cover", () => {
@@ -205,6 +246,7 @@ describe("decorate", () => {
     const out = decorate('<p>Try the <a href="/products/incia-kids-lip-balm-lemon">balm</a>.</p>', PRODUCTS);
     assert.equal(out.cover, null);
     assert.equal(out.content, '<p>Try the <a href="/products/incia-kids-lip-balm-lemon">balm</a>.</p>');
+    assert.equal(out.problems.length, 1);
   });
 
   test("the box carries the catalogue line and no price", () => {
