@@ -22,6 +22,12 @@ describe("parseCoverage", () => {
     assert.deepEqual(got, { coveredBy: "baby-eczema-and-gut-health-gentle-support-from-inside", reason: "same topic" });
   });
 
+  test("a path or URL is read by its last segment", () => {
+    for (const named of ["/blogs/news/baby-bath-time-routine-uk", "https://inatureltd.co.uk/blogs/news/baby-bath-time-routine-uk/?x=1"]) {
+      assert.equal(parseCoverage({ covered_by: named }, ARTICLES).coveredBy, "baby-bath-time-routine-uk", named);
+    }
+  });
+
   test("null, the string null, junk or a missing field mean not covered", () => {
     for (const data of [{ covered_by: null }, { covered_by: "null" }, "nonsense", null, {}]) {
       assert.equal(parseCoverage(data, ARTICLES).coveredBy, null, JSON.stringify(data));

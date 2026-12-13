@@ -52,7 +52,9 @@ export async function sourceCoverage(llm: JsonLlm, post: ScrapedPost, articles: 
 export function parseCoverage(data: unknown, articles: ArticleSummary[]): Coverage {
   const raw = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
   const reason = typeof raw.reason === "string" ? raw.reason.trim() : "";
-  const handle = typeof raw.covered_by === "string" ? raw.covered_by.trim().toLowerCase() : "";
+  // A path or URL ("/blogs/news/x") still names the handle in its last segment.
+  const named = typeof raw.covered_by === "string" ? raw.covered_by.trim().toLowerCase() : "";
+  const handle = named.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop() ?? "";
   if (!handle || handle === "null") return { coveredBy: null, reason };
   const match = articles.find((a) => a.handle.toLowerCase() === handle);
   if (!match) return { coveredBy: null, reason: `model named "${handle}", which is not on the blog; treated as not covered` };

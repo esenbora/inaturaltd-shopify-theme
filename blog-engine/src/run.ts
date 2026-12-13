@@ -141,6 +141,10 @@ async function main(): Promise<void> {
   let knownArticles: ArticleSummary[] | null = articles;
   // Writes attempted, failed ones included, so an outage cannot walk the whole queue.
   let attempted = 0;
+  // A covered post frees its slot, so covered posts alone could walk the queue;
+  // this caps the coverage calls a run may spend.
+  const maxCoverageChecks = batch * 3;
+  let coverageChecks = 0;
 
   const llm = new PatientClient({
     apiKey: openrouterKey,
@@ -161,26 +165,25 @@ async function main(): Promise<void> {
     llm.takeUsage();
     try {
       if (item.kind === "source" && knownArticles) {
-        const coverage = await sourceCoverage(llm, item.post, knownArticles).catch((error: unknown) => {
-          // Writing it anyway could duplicate a live article; it stays out of
-          // the ledger, so next week's run checks it again.
-          console.warn(`[blog-engine] Coverage check failed for "${itemLabel(item)}", skipped this week:`, error);
-          return null;
-        });
-        if (!coverage) {
-          llm.takeUsage();
+        if (coverageChecks >= maxCoverageChecks) {
+          console.info(`[blog-engine] Coverage check limit (${maxCoverageChecks}) reached; "${itemLabel(item)}" waits for next run`);
           attempted -= 1;
           continue;
         }
+        coverageChecks += 1;
+        // A failed check throws into the catch below: it uses the slot and fails
+        // the run, and the post stays out of the ledger for next week.
+        const coverage = await sourceCoverage(llm, item.post, knownArticles);
+        const used = llm.takeUsage();
+        const tokens = `${used.prompt} prompt + ${used.completion} completion tokens`;
         if (coverage.coveredBy) {
-          const used = llm.takeUsage();
           console.info(
-            `[blog-engine] Skipped "${itemLabel(item)}": the blog already covers it in ${coverage.coveredBy}` +
-              ` (${coverage.reason}; ${used.prompt} prompt + ${used.completion} completion tokens)`
+            `[blog-engine] Skipped "${itemLabel(item)}": the blog already covers it in ${coverage.coveredBy} (${coverage.reason}; ${tokens})`
           );
           attempted -= 1;
           continue;
         }
+        console.info(`[blog-engine] Coverage: "${itemLabel(item)}" is new (${coverage.reason}; ${tokens})`);
       }
       console.info(`[blog-engine] Generating UK article for "${itemLabel(item)}"`);
       // The cover comes from the featured product's own gallery (no AI images,
