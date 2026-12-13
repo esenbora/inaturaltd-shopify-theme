@@ -1,5 +1,6 @@
 import { ALLOWED_TAGS, catalogueFile, CERTIFICATIONS_POST, DEODORANT_GUIDE } from "./catalogue.js";
 import type { ScrapedPost } from "./scraper.js";
+import { htmlToText } from "./gate/text.js";
 import { FREE_SHIPPING_MIN_GBP } from "./store-facts.js";
 
 /**
@@ -92,9 +93,21 @@ export function buildTopicOverride(post: ScrapedPost): string {
     `Source title: ${post.title_tr}`,
     post.published_at ? `Source published at: ${post.published_at}` : null,
     "",
-    "Source HTML:",
-    post.html_tr,
+    "Source text (headings marked with #, list items with -):",
+    sourceText(post.html_tr),
   ]
     .filter((line): line is string => line !== null)
     .join("\n");
+}
+
+/**
+ * The words and headings of a source page. A raw Hemnature page is 110,000+
+ * characters of markup, scripts and styles around 10,000 of text, and the
+ * writer was sent all of it twice per article.
+ */
+export function sourceText(html: string): string {
+  const marked = html
+    .replace(/<h([1-6])\b[^>]*>/gi, (tag: string, level: string) => `${tag}${"#".repeat(Number(level))} `)
+    .replace(/<li\b[^>]*>/gi, (tag: string) => `${tag}- `);
+  return htmlToText(marked);
 }
