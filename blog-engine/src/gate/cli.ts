@@ -14,6 +14,13 @@ import { type Failure, parseDraft } from "./text.js";
 
 export type Verdict = "PASS" | "FAIL" | "HUMAN";
 
+/** PASS with no failures; a second attempt or an unfixable failure goes to a human. */
+export function decideVerdict(failures: Failure[], attempt: 1 | 2): { verdict: Verdict; exitCode: 0 | 1 | 2 } {
+  if (failures.length === 0) return { verdict: "PASS", exitCode: 0 };
+  if (attempt === 2 || failures.some((f) => !f.fixable)) return { verdict: "HUMAN", exitCode: 2 };
+  return { verdict: "FAIL", exitCode: 1 };
+}
+
 export interface GateResult {
   verdict: Verdict;
   exitCode: 0 | 1 | 2 | 64;
@@ -26,6 +33,8 @@ export interface GateResult {
     quotes: { status: "pass" | "fail"; failures: Failure[] };
     duplicate: { status: DuplicateResult["status"]; message: string; match: string | null; score: number | null; failures: Failure[] };
     input: { status: "pass" | "fail"; failures: Failure[] };
+    /** Blog kit structure and store checks; added by the engine, not the CLI. */
+    kit?: { status: "pass" | "fail"; failures: Failure[] };
   };
   failures: Failure[];
   warnings: string[];
@@ -126,11 +135,7 @@ export function runGate(argv: string[]): CliOutput {
   const dup = draftOk ? checkDuplicate(parsed.title, existingLines) : checkDuplicate(null, null);
 
   const failures = [...inputFailures, ...rulesF, ...numbersF, ...q.failures, ...dup.failures];
-  let verdict: Verdict;
-  if (failures.length === 0) verdict = "PASS";
-  else if (attempt === 2 || failures.some((f) => !f.fixable)) verdict = "HUMAN";
-  else verdict = "FAIL";
-  const exitCode = verdict === "PASS" ? 0 : verdict === "FAIL" ? 1 : 2;
+  const { verdict, exitCode } = decideVerdict(failures, attempt);
 
   const result: GateResult = {
     verdict,

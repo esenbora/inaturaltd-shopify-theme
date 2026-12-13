@@ -197,13 +197,78 @@ describe("rules", () => {
   test("AI disclosure in body fails", () => {
     assert.ok(rulesFor("This article was written by AI.").includes("disclosure:in-body"));
   });
+  test("organic only names the two COSMOS Organic products", () => {
+    assert.ok(rulesFor("Our nourishing gel is organic.").includes("claim:certified-organic"));
+    assert.ok(rulesFor("We use organic oils.").includes("claim:certified-organic"));
+    assert.ok(!rulesFor("The Natural Deodorant for Sensitive Skin is COSMOS Organic certified (ETKO).").includes("claim:certified-organic"));
+    assert.ok(!rulesFor("The foaming hand soap for kids is COSMOS Organic certified.").includes("claim:certified-organic"));
+    assert.ok(rulesFor("The sensitive deodorant and the nipple cream are organic.").includes("claim:certified-organic"));
+  });
+
+  test("COSMOS by name only for listed products, the general line passes", () => {
+    assert.ok(!rulesFor("Many INCIA products are COSMOS certified by ETKO.").includes("claim:cosmos-unlisted-product"));
+    assert.ok(!rulesFor("The nipple cream is COSMOS Natural certified (ETKO).").includes("claim:cosmos-unlisted-product"));
+    assert.ok(rulesFor("The SOS Stick is COSMOS certified.").includes("claim:cosmos-unlisted-product"));
+    assert.ok(rulesFor("The nipple cream is COSMOS Organic certified.").includes("claim:cosmos-unlisted-product"));
+    assert.ok(rulesFor("The New Mum Essentials Set is COSMOS Natural certified.").includes("claim:cosmos-unlisted-product"));
+    assert.ok(rulesFor("Several products are COSMOS Natural certified.").includes("claim:cosmos-unlisted-product"));
+  });
+
+  test("a sentence that explains a COSMOS level passes, one that hides a product in it does not", () => {
+    const def = rulesFor("COSMOS Organic goes a step further and requires a share of organic ingredients.");
+    assert.ok(!def.includes("claim:cosmos-unlisted-product"));
+    assert.ok(!def.includes("claim:certified-organic"));
+    assert.ok(!rulesFor("COSMOS Natural means the ingredients are of natural origin.").includes("claim:cosmos-unlisted-product"));
+    assert.ok(rulesFor("COSMOS Organic means our SOS Stick uses organic oils.").includes("claim:certified-organic"));
+  });
+
+  test("vegan never next to beeswax or unlisted products", () => {
+    assert.ok(rulesFor("Our kids lip balm is vegan.").includes("claim:vegan-not-allowed"));
+    assert.ok(rulesFor("The sensitive deodorant is vegan.").includes("claim:vegan-not-allowed"));
+    assert.ok(!rulesFor("The nourishing gel is a vegan, water-based cream.").includes("claim:vegan-not-allowed"));
+    assert.ok(!rulesFor("The SOS Stick is not vegan because it contains beeswax.").includes("claim:vegan-not-allowed"));
+  });
+
+  test("per-product banned words", () => {
+    assert.ok(rulesFor("The nourishing gel feels oily at first.").includes("product:banned-word"));
+    assert.ok(rulesFor("The nipple cream is rich in beeswax.").includes("product:banned-word"));
+    assert.ok(rulesFor("The insect repellent soothes bites.").includes("product:banned-word"));
+    assert.ok(!rulesFor("The insect repellent helps keep midges and mosquitoes away.").includes("product:banned-word"));
+  });
+
+  test("brand-rule bans: safe, BioArge, award-winning, whitening, growth, fluoride, sun terms", () => {
+    assert.ok(rulesFor("It is safe for the whole family.").includes("claim:safe"));
+    assert.ok(rulesFor("Family safety comes first.").includes("claim:safe"));
+    assert.ok(rulesFor("It is BioArge certified.").includes("claim:bioarge"));
+    assert.ok(rulesFor("An award-winning formula.").includes("hype:award-winning"));
+    assert.ok(rulesFor("It helps whiten dark underarms.").includes("claim:whitening"));
+    assert.ok(!rulesFor("The Whitening Roll-On helps the underarm look more even in tone.").includes("claim:whitening"));
+    assert.ok(rulesFor("The serum helps lashes grow.").includes("claim:hair-growth"));
+    assert.ok(!rulesFor("The serum helps lashes look fuller.").includes("claim:hair-growth"));
+    assert.ok(rulesFor("Fluoride-free toothpaste is safer for children.").includes("claim:fluoride-advantage"));
+    assert.ok(rulesFor("Choose a waterproof sunscreen.").includes("sun:banned-term"));
+  });
+
+  test("style phrases, emoji and prices", () => {
+    assert.ok(rulesFor("When it comes to dry skin, less is more.").includes("style:banned-phrase"));
+    assert.ok(rulesFor("Let's dive in.").includes("style:banned-phrase"));
+    assert.ok(rulesFor("Soft skin all winter \u{1F33F}").includes("style:emoji"));
+    assert.ok(rulesFor("The cream costs £12.").includes("price:not-allowed"));
+    assert.ok(!rulesFor("Enjoy free UK shipping on orders of £25 or more.").includes("price:not-allowed"));
+  });
+
+  test("named competitors from the brand rules", () => {
+    assert.ok(rulesFor("Unlike Kokoso, the gel is light.").includes("brand:competitor"));
+    assert.ok(rulesFor("HemNature sells other brands.").includes("brand:competitor"));
+  });
 });
 
 describe("numbers", () => {
   const numFailures = (s: string): number => gate(scenario({ draft: addSentence(s) })).json.checks.numbers.failures.length;
 
-  test("whitelist 50,000+, ignore urls and list markers, catch the rest", () => {
-    assert.equal(numFailures("Trusted by 50,000+ families across Europe."), 0);
+  test("no brand figure is whitelisted, urls and list markers are ignored", () => {
+    // The 50,000+ families line left the brand rules on 13 Dec 2026.
+    assert.equal(numFailures("Trusted by 50,000+ families across Europe."), 1);
     assert.equal(numFailures("Trusted by 50,000 families across Europe."), 1);
     assert.equal(numFailures("Read [more](https://example.com/page-2024/x9)."), 0);
     assert.equal(numFailures("1. First step\n2. Second step"), 0);

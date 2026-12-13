@@ -23,9 +23,6 @@ export function checkNumbers(body: string, haystack: string): Failure[] {
       const num = m[1];
       if (num === undefined) continue;
       const percent = m[2] !== undefined;
-      const end = (m.index ?? 0) + m[0].length;
-      // The one allowed brand figure: "50,000+".
-      if (num === "50,000" && sentence[end] === "+") continue;
       if (!inSource(num, percent, haystack)) {
         out.push({
           check: "numbers",

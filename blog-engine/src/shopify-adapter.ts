@@ -7,6 +7,7 @@ import type {
   StorageAdapter,
   StoredPost,
 } from "blog-automation";
+import type { ProductImage, ProductInfo } from "./kit-checks.js";
 import type { ProductSource } from "./topics.js";
 
 const DEFAULT_API_VERSION = "2024-10";
@@ -112,6 +113,7 @@ export class ShopifyAdapter implements StorageAdapter {
     language: string;
     languageGroupId: string;
     coverImageUrl: string | null;
+    coverAlt?: string;
     source: "auto" | "manual";
     needsReview?: boolean;
   }): Promise<string> {
@@ -131,7 +133,7 @@ export class ShopifyAdapter implements StorageAdapter {
     }
 
     const payload = {
-      article: articlePayload(input.post, coverImageUrl, input.needsReview ?? false),
+      article: articlePayload(input.post, coverImageUrl, input.needsReview ?? false, input.coverAlt),
     };
     const data = await this.requestShopify(
       "POST",
@@ -148,40 +150,69 @@ export class ShopifyAdapter implements StorageAdapter {
    * a human is always created hidden and tagged NEEDS_REVIEW_TAG, whatever
    * AUTO_PUBLISH says.
    */
-  async saveGatedPost(post: BlogPostContent, needsReview: boolean): Promise<string> {
+  async saveGatedPost(post: BlogPostContent, needsReview: boolean, cover: ProductImage | null = null): Promise<string> {
     return this.savePost({
       post,
       language: "en",
       languageGroupId: randomUUID(),
-      coverImageUrl: null,
+      coverImageUrl: cover?.url ?? null,
+      ...(cover ? { coverAlt: cover.alt } : {}),
       source: "manual",
       needsReview,
     });
   }
 
   /**
-   * Titles and handles of every article on the blog, hidden drafts included,
-   * for the gate's duplicate check. Null under DRY_RUN, where Shopify is never
-   * called, so the check reports NOT RUN instead of comparing against nothing.
+   * Every article on the blog, hidden drafts included: the gate compares titles
+   * against all of them, links may only point at the published ones. A read, so
+   * it runs under DRY_RUN too; null only when there is no token to read with.
    */
-  async listArticleTitles(): Promise<string[] | null> {
-    if (this.dryRun) return null;
-    const blogId = await this.ensureBlog();
-    const out: string[] = [];
+  async listArticles(): Promise<ArticleSummary[] | null> {
+    if (!this.accessToken) return null;
+    const blogId = await this.readBlogId();
+    if (!blogId) return [];
+    const out: ArticleSummary[] = [];
     let sinceId = "0";
     for (;;) {
       const data = await this.requestShopify(
         "GET",
-        `/blogs/${encodeURIComponent(blogId)}/articles.json?limit=250&published_status=any&fields=id,title,handle&since_id=${sinceId}`
+        `/blogs/${encodeURIComponent(blogId)}/articles.json?limit=250&published_status=any&fields=id,title,handle,published_at&since_id=${sinceId}`
       );
       const page = parseArticleList(data);
-      for (const a of page) {
-        if (a.title) out.push(a.title);
-        if (a.handle) out.push(a.handle);
-      }
+      out.push(...page.map(({ title, handle, published }) => ({ title, handle, published })));
       const last = page.at(-1);
       if (page.length < 250 || !last) return out;
       sinceId = last.id;
+    }
+  }
+
+  /** The blog's id without creating it, so DRY_RUN can read the real blog. */
+  private async readBlogId(): Promise<string | null> {
+    if (!this.dryRun) return this.ensureBlog();
+    if (this.blogId && this.blogId !== "dry-run-blog") return this.blogId;
+    const blog = parseBlogs(await this.requestShopify("GET", "/blogs.json")).find(
+      (b) => b.handle === this.blogHandle || b.title === this.blogTitle
+    );
+    return blog?.id ?? null;
+  }
+
+  /**
+   * Every active product with its stock and gallery, for the blog kit's link
+   * checks and the images and product box the engine adds to a draft.
+   */
+  async fetchActiveProducts(): Promise<Map<string, ProductInfo>> {
+    if (!this.accessToken) throw new Error("A Shopify token is needed to read product data");
+    const out = new Map<string, ProductInfo>();
+    let after: string | null = null;
+    for (;;) {
+      const data = await this.requestShopify("POST", "/graphql.json", {
+        query: `query Active($after: String) { products(first: 100, after: $after, query: "status:active") { pageInfo { hasNextPage endCursor } nodes { handle title status totalInventory tracksInventory featuredImage { url } images(first: 12) { nodes { url altText } } } } }`,
+        variables: { after },
+      });
+      const page = parseActiveProducts(data);
+      for (const p of page.products) out.set(p.handle, p);
+      if (!page.next) return out;
+      after = page.next;
     }
   }
 
@@ -302,14 +333,17 @@ export class ShopifyAdapter implements StorageAdapter {
 function articlePayload(
   post: BlogPostContent,
   coverImageUrl: string | null,
-  needsReview: boolean
+  needsReview: boolean,
+  coverAlt?: string
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     title: post.title,
+    ...(post.slug ? { handle: post.slug } : {}),
     // Without this Shopify bylines the article "Shopify API", after the client
     // that created it. That name then rides into the article's JSON-LD author
     // field, so it is a public byline, not just an admin-list detail.
-    author: (process.env.ARTICLE_AUTHOR ?? "INATURE Team").trim(),
+    // The client named the byline on 13 Dec 2026; ARTICLE_AUTHOR overrides it.
+    author: (process.env.ARTICLE_AUTHOR ?? "Seyda Nur Ay Demir").trim(),
     body_html: post.content,
     summary_html: post.excerpt,
     tags: articleTags(post.tags, needsReview).join(","),
@@ -334,7 +368,7 @@ function articlePayload(
   };
 
   if (coverImageUrl) {
-    payload.image = { src: coverImageUrl };
+    payload.image = coverAlt ? { src: coverImageUrl, alt: coverAlt } : { src: coverImageUrl };
   }
 
   return payload;
@@ -380,7 +414,7 @@ function parseBlogRecord(value: unknown): ShopifyBlog | null {
   return id ? { id, handle, title } : null;
 }
 
-function parseArticleList(data: unknown): { id: string; title: string; handle: string }[] {
+function parseArticleList(data: unknown): (ArticleSummary & { id: string })[] {
   if (!isRecord(data) || !Array.isArray(data.articles)) {
     throw new Error("Shopify returned invalid article list response");
   }
@@ -390,8 +424,40 @@ function parseArticleList(data: unknown): { id: string; title: string; handle: s
     if (!id) return [];
     const title = typeof a.title === "string" ? a.title : "";
     const handle = typeof a.handle === "string" ? a.handle : "";
-    return [{ id, title, handle }];
+    const published = typeof a.published_at === "string" && a.published_at.length > 0;
+    return [{ id, title, handle, published }];
   });
+}
+
+export interface ArticleSummary {
+  title: string;
+  handle: string;
+  published: boolean;
+}
+
+function parseActiveProducts(data: unknown): { products: ProductInfo[]; next: string | null } {
+  if (isRecord(data) && Array.isArray(data.errors) && data.errors.length > 0) {
+    throw new Error(`Shopify product query failed: ${safeShopifyError(JSON.stringify(data.errors))}`);
+  }
+  const products = isRecord(data) && isRecord(data.data) && isRecord(data.data.products) ? data.data.products : null;
+  if (!products || !Array.isArray(products.nodes)) {
+    throw new Error("Shopify returned invalid product list response");
+  }
+  const info = isRecord(products.pageInfo) ? products.pageInfo : {};
+  const next = info.hasNextPage === true && typeof info.endCursor === "string" ? info.endCursor : null;
+  return { products: products.nodes.flatMap(parseActiveProduct), next };
+}
+
+function parseActiveProduct(p: unknown): ProductInfo[] {
+  if (!isRecord(p) || p.status !== "ACTIVE" || typeof p.handle !== "string" || typeof p.title !== "string") return [];
+  const tracked = p.tracksInventory === true;
+  const stock = typeof p.totalInventory === "number" ? p.totalInventory : 0;
+  const featured = isRecord(p.featuredImage) && typeof p.featuredImage.url === "string" ? p.featuredImage.url : null;
+  const nodes = isRecord(p.images) && Array.isArray(p.images.nodes) ? p.images.nodes : [];
+  const images = nodes.flatMap((i: unknown) =>
+    isRecord(i) && typeof i.url === "string" ? [{ url: i.url, alt: typeof i.altText === "string" ? i.altText.trim() : "" }] : []
+  );
+  return [{ handle: p.handle, title: p.title, inStock: !tracked || stock > 0, featuredImage: featured, images }];
 }
 
 /** GraphQL answers 200 with an errors array, so check it before the data. */

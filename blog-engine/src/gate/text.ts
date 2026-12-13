@@ -1,6 +1,6 @@
 // Shared text helpers for the blog quality gate.
 
-export type Check = "input" | "rules" | "numbers" | "quotes" | "duplicate";
+export type Check = "input" | "rules" | "numbers" | "quotes" | "duplicate" | "kit";
 
 export interface Failure {
   check: Check;

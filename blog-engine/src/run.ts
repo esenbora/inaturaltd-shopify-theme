@@ -1,6 +1,9 @@
 import "dotenv/config";
-import { BlogGenerator } from "blog-automation";
+import { ContentGenerator } from "blog-automation";
+import { decorate } from "./decorate.js";
 import { failureSummary, writeWithGate } from "./gated-write.js";
+import type { KitContext } from "./kit-checks.js";
+import { PatientClient } from "./llm.js";
 import { PERMANENT_SYSTEM_PROMPT, buildTopicOverride } from "./prompt.js";
 import {
   markProcessed,
@@ -11,6 +14,7 @@ import {
 } from "./scraper.js";
 import { ShopifyAdapter } from "./shopify-adapter.js";
 import { resolveShopifyToken } from "./shopify-token.js";
+import { planDemandTopics, storeLinkBrief } from "./store-context.js";
 import {
   buildDemandBrief,
   demandPost,
@@ -22,7 +26,8 @@ import {
 import { setTimeout as sleep } from "node:timers/promises";
 
 const DEFAULT_BATCH = 2;
-const DEFAULT_MIN_WORDS = 900;
+// The blog kit's guide length is 1200 to 1800 words.
+const DEFAULT_MIN_WORDS = 1200;
 const DEFAULT_PUBLISH_DELAY_MS = 1_250;
 
 async function main(): Promise<void> {
@@ -52,9 +57,44 @@ async function main(): Promise<void> {
     `[blog-engine] Discovered ${scrapeResult.discoveredCount}; skipped ${scrapeResult.skippedProcessedCount}; queued ${scrapeResult.posts.length}`
   );
 
+  const shopifyShop = readEnv("SHOPIFY_SHOP") ?? "inature-uk";
+  // Static SHOPIFY_ADMIN_TOKEN if set, else a fresh client_credentials token from
+  // SHOPIFY_CLIENT_ID + SHOPIFY_CLIENT_SECRET (client_credentials tokens are ~24h, so the
+  // weekly cron mints a new one each run). Null (mock) only matters under DRY_RUN.
+  const shopifyToken = (await resolveShopifyToken(shopifyShop)) ?? "";
+  if (!dryRun && !shopifyToken) {
+    throw new Error(
+      "A Shopify token is required unless DRY_RUN=true: set SHOPIFY_ADMIN_TOKEN, or SHOPIFY_CLIENT_ID + SHOPIFY_CLIENT_SECRET"
+    );
+  }
+  const shopifyBlogHandle = readEnv("SHOPIFY_BLOG_HANDLE") ?? "news";
+  const shopifyBlogId = readEnv("SHOPIFY_BLOG_ID");
+  const adapterConfig = (coverImageUrl: string | null): ConstructorParameters<typeof ShopifyAdapter>[0] => ({
+    shop: shopifyShop,
+    accessToken: shopifyToken,
+    blogHandle: shopifyBlogHandle,
+    dryRun,
+    coverImageUrl,
+    ...(shopifyBlogId ? { blogId: shopifyBlogId } : {}),
+  });
+
+  // Read once: the topic plan, the briefs, the kit's link checks and the
+  // images all work from the same view of the store.
+  const reader = new ShopifyAdapter(adapterConfig(null));
+  const products = shopifyToken ? await reader.fetchActiveProducts() : null;
+  const articles = await reader.listArticles();
+  const kit: KitContext = {
+    products,
+    articles: articles ? new Set(articles.filter((a) => a.published).map((a) => a.handle)) : null,
+  };
+  const linkBrief = storeLinkBrief(articles, products);
+
   // Search-demand topics and Hemnature posts take turns, so a run of new
   // source posts cannot push the demand queue back, and the other way round.
-  const pendingTopics = pendingDemandTopics(loadDemandTopics(), scrapeResult.ledger);
+  // A skipped topic stays out of the ledger, so it comes back when it fits.
+  const plan = planDemandTopics(pendingDemandTopics(loadDemandTopics(), scrapeResult.ledger), articles, products);
+  for (const skip of plan.skipped) console.info(`[blog-engine] Topic ${skip.id} skipped: ${skip.reason}`);
+  const pendingTopics = plan.ready;
   const queue = interleave<QueueItem>(
     pendingTopics.map((topic) => ({ kind: "topic", topic })),
     scrapeResult.posts.map((post) => ({ kind: "source", post })),
@@ -80,18 +120,10 @@ async function main(): Promise<void> {
     throw new Error("OPENROUTER_API_KEY is required");
   }
 
-  const shopifyShop = readEnv("SHOPIFY_SHOP") ?? "inature-uk";
-  // Static SHOPIFY_ADMIN_TOKEN if set, else a fresh client_credentials token from
-  // SHOPIFY_CLIENT_ID + SHOPIFY_CLIENT_SECRET (client_credentials tokens are ~24h, so the
-  // weekly cron mints a new one each run). Null (mock) only matters under DRY_RUN.
-  const shopifyToken = (await resolveShopifyToken(shopifyShop)) ?? "";
-  const shopifyBlogHandle = readEnv("SHOPIFY_BLOG_HANDLE") ?? "news";
-  const shopifyBlogId = readEnv("SHOPIFY_BLOG_ID");
   // Keep this pointing at a model OpenRouter still serves. The previous default,
   // anthropic/claude-3.5-sonnet, has been retired from their catalogue, so an
   // unset OPENROUTER_MODEL would have failed every run.
   const openrouterModel = readEnv("OPENROUTER_MODEL") ?? "anthropic/claude-sonnet-5";
-  const falKey = readEnv("FAL_KEY") ?? "not-used-with-images-disabled";
   const minWords = readPositiveIntegerEnv("MIN_WORDS", DEFAULT_MIN_WORDS);
   const publishDelayMs = readPositiveIntegerEnv(
     "PUBLISH_DELAY_MS",
@@ -99,82 +131,70 @@ async function main(): Promise<void> {
   );
   const useSourceCover = readBooleanEnv("USE_SOURCE_COVER", false);
 
-  if (!dryRun && !shopifyToken) {
-    throw new Error(
-      "A Shopify token is required unless DRY_RUN=true: set SHOPIFY_ADMIN_TOKEN, or SHOPIFY_CLIENT_ID + SHOPIFY_CLIENT_SECRET"
-    );
-  }
-
   let ledger = scrapeResult.ledger;
   let failures = 0;
   // Read once per run, then grown with each article this run creates, so two
   // source posts on the same topic in one batch are caught too.
-  let existingTitles: string[] | null | undefined;
+  let existingTitles: string[] | null = articles ? articles.flatMap((a) => [a.title, a.handle].filter(Boolean)) : null;
+
+  const llm = new PatientClient({
+    apiKey: openrouterKey,
+    defaultModel: openrouterModel,
+    // Upstream falls back to google/gemini-2.0-flash-001, which OpenRouter no
+    // longer serves, and gives it 12 seconds: too short for an article. The
+    // fallback only ever replaced the real error with a 404.
+    fallbackModel: "",
+    referer: "https://inatureltd.co.uk",
+    appTitle: "INature Blog Engine",
+    maxRetries: 2,
+  });
+  const content = new ContentGenerator({ llm, permanentPrompt: PERMANENT_SYSTEM_PROMPT, minWords });
 
   for (const item of queue) {
+    llm.takeUsage();
     try {
       console.info(`[blog-engine] Generating UK article for "${itemLabel(item)}"`);
-      const shopifyConfig: ConstructorParameters<typeof ShopifyAdapter>[0] = {
-        shop: shopifyShop,
-        accessToken: shopifyToken,
-        blogHandle: shopifyBlogHandle,
-        dryRun,
-        // Cover image is an editorial step: the reviewer attaches a real INCIA product/brand
-        // photo in the Shopify admin before publishing the draft (no AI images, and we do not
-        // hotlink the Hemnature source image). Set USE_SOURCE_COVER=true to seed the draft with
-        // the source image as a placeholder instead.
-        coverImageUrl: useSourceCover && item.kind === "source" ? item.post.cover_image_url : null,
-      };
-      if (shopifyBlogId) shopifyConfig.blogId = shopifyBlogId;
-
-      const storage = new ShopifyAdapter(shopifyConfig);
-      const { post, brief } = await draftInput(item, storage);
-      const generator = new BlogGenerator({
-        openrouterKey,
-        falKey,
-        permanentPrompt: PERMANENT_SYSTEM_PROMPT,
-        storage,
-        topicCategories: ["INCIA Naturals", "natural skincare", "family skincare"],
-        imageDomainHint: "natural skincare products for UK families",
-        imageCount: 0,
-        minWords,
-        sourceLanguage: "en",
-        llm: {
-          defaultModel: openrouterModel,
-          referer: "https://inatureltd.co.uk",
-          appTitle: "INature Blog Engine",
-          maxRetries: 2,
-        },
-      });
-
-      if (existingTitles === undefined) existingTitles = await storage.listArticleTitles();
+      // The cover comes from the featured product's own gallery (no AI images,
+      // no stock photos, no hotlinked Hemnature image). USE_SOURCE_COVER=true
+      // falls back to the source image only when no product photo was found.
+      const storage = new ShopifyAdapter(
+        adapterConfig(useSourceCover && item.kind === "source" ? item.post.cover_image_url : null)
+      );
+      const { post, brief } = await draftInput(item, storage, linkBrief);
 
       // Up to four model calls per post: write, list claims, and once more each
       // if the first draft fails the gate.
       const drafted = await writeWithGate(
         {
           write: (topicOverride) =>
-            generator.content.generate({
+            content.generate({
               title_en: topicOverride,
               category: "Custom",
               subcategory: null,
               outline: null,
             }),
-          llm: generator.llm,
+          llm,
         },
-        { topicOverride: brief, sourceHtml: post.html_tr, existing: existingTitles }
+        { topicOverride: brief, sourceHtml: post.html_tr, existing: existingTitles, kit }
       );
 
       const needsReview = drafted.gate.verdict !== "PASS";
+      const used = llm.takeUsage();
       console.info(
-        `[blog-engine] Gate ${drafted.gate.verdict} after ${drafted.attempts} attempt(s) for "${drafted.post.title}"`
+        `[blog-engine] Gate ${drafted.gate.verdict} after ${drafted.attempts} attempt(s) for "${drafted.post.title}"` +
+          ` (${used.prompt} prompt + ${used.completion} completion tokens)`
       );
       if (needsReview) {
         console.warn(`[blog-engine] Needs review: ${failureSummary(drafted.gate)}`);
       }
       for (const warning of drafted.gate.warnings) console.warn(`[blog-engine] Gate warning: ${warning}`);
 
-      const articleId = await storage.saveGatedPost(drafted.post, needsReview);
+      // Images and the product box go in after the gate: they come from the
+      // store, so there is nothing in them for the gate to judge.
+      const decorated = products ? decorate(drafted.post.content, products) : null;
+      for (const note of decorated?.notes ?? []) console.info(`[blog-engine] Review note: ${note}`);
+      const article = decorated ? { ...drafted.post, content: decorated.content } : drafted.post;
+      const articleId = await storage.saveGatedPost(article, needsReview, decorated?.cover ?? null);
       if (existingTitles) existingTitles = [...existingTitles, drafted.post.title];
 
       // A HUMAN draft is marked processed too: it exists in Shopify, hidden and
@@ -217,11 +237,14 @@ function itemLabel(item: QueueItem): string {
 /** A demand topic's source is the live product data; a Hemnature post brings its own. */
 async function draftInput(
   item: QueueItem,
-  storage: ShopifyAdapter
+  storage: ShopifyAdapter,
+  linkBrief: string
 ): Promise<{ post: ScrapedPost; brief: string }> {
-  if (item.kind === "source") return { post: item.post, brief: buildTopicOverride(item.post) };
+  const withLinks = (brief: string): string =>
+    linkBrief ? `${brief}\n\nSTORE LINKS (from the live store, not part of the source):\n${linkBrief}` : brief;
+  if (item.kind === "source") return { post: item.post, brief: withLinks(buildTopicOverride(item.post)) };
   const post = demandPost(item.topic, await storage.fetchProductsByHandle(item.topic.products));
-  return { post, brief: buildDemandBrief(item.topic, post) };
+  return { post, brief: withLinks(buildDemandBrief(item.topic, post)) };
 }
 
 function readEnv(name: string): string | undefined {

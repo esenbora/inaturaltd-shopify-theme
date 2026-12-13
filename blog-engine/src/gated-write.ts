@@ -6,14 +6,18 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { BlogPostContent, ChatMessage } from "blog-automation";
-import { runGate, type GateResult } from "./gate/cli.js";
+import { catalogueFile } from "./catalogue.js";
+import { decideVerdict, runGate, type GateResult } from "./gate/cli.js";
 import { plainSource, type Failure } from "./gate/text.js";
+import { checkKit, normalizePost, type KitContext } from "./kit-checks.js";
 import { BRAND_FACTS } from "./prompt.js";
 
 /** The source article, as the gate and the claim checker see it. */
 export const SOURCE_FILE = "source.html";
 /** The company facts the writer is allowed to use without a source article. */
 export const BRAND_FILE = "brand.md";
+/** What each product may be said to be, from the client's blog kit. */
+export const CATALOGUE_FILE = "catalogue.md";
 
 export interface JsonLlm {
   chatJSON<T = unknown>(
@@ -35,6 +39,8 @@ export interface GatedWriteInput {
   sourceHtml: string;
   /** Titles or handles of articles already on the blog; null skips the duplicate check. */
   existing: string[] | null;
+  /** Store data for the blog kit's structure and link checks; leave out to skip them. */
+  kit?: KitContext;
 }
 
 export interface GatedDraft {
@@ -44,14 +50,14 @@ export interface GatedDraft {
 }
 
 export async function writeWithGate(deps: GatedWriteDeps, input: GatedWriteInput): Promise<GatedDraft> {
-  const sources = { [SOURCE_FILE]: input.sourceHtml, [BRAND_FILE]: brandFile() };
+  const sources = { [SOURCE_FILE]: input.sourceHtml, [BRAND_FILE]: brandFile(), [CATALOGUE_FILE]: catalogueFile() };
 
-  const first = await deps.write(input.topicOverride);
-  const firstGate = gateDraft(first, await extractClaims(deps.llm, first, sources), sources, input.existing, 1);
+  const first = normalizePost(await deps.write(input.topicOverride));
+  const firstGate = gateDraft(first, await extractClaims(deps.llm, first, sources), sources, input.existing, 1, input.kit);
   if (firstGate.verdict !== "FAIL") return { post: first, gate: firstGate, attempts: 1 };
 
-  const second = await deps.write(`${input.topicOverride}\n\n${revisionNote(firstGate.failures)}`);
-  const secondGate = gateDraft(second, await extractClaims(deps.llm, second, sources), sources, input.existing, 2);
+  const second = normalizePost(await deps.write(`${input.topicOverride}\n\n${revisionNote(firstGate.failures)}`));
+  const secondGate = gateDraft(second, await extractClaims(deps.llm, second, sources), sources, input.existing, 2, input.kit);
   return { post: second, gate: secondGate, attempts: 2 };
 }
 
@@ -69,7 +75,7 @@ List every factual statement in the draft: facts about skin, health, ingredients
 
 For each claim return:
 - "claim": the statement as it appears in the draft (English).
-- "source": the file name that supports it, exactly as given (for example "${SOURCE_FILE}" or "${BRAND_FILE}").
+- "source": the file name that supports it, exactly as given (for example "${SOURCE_FILE}", "${BRAND_FILE}" or "${CATALOGUE_FILE}").
 - "quote": a passage copied character for character from that file, in the file's own language, at least 15 characters long. Never translate, paraphrase, shorten words or join passages.
 
 If no file supports a claim, still list it, with the best file name and "quote": "". Do not invent a quote to make a claim pass; an empty quote sends the draft to a human, which is the right outcome.
@@ -99,7 +105,8 @@ export function gateDraft(
   claims: unknown,
   sources: Record<string, string>,
   existing: string[] | null,
-  attempt: 1 | 2
+  attempt: 1 | 2,
+  kit?: KitContext
 ): GateResult {
   const dir = mkdtempSync(path.join(tmpdir(), "inature-gate-"));
   try {
@@ -121,24 +128,34 @@ export function gateDraft(
     }
     const out = runGate(argv);
     if (out.exitCode === 64) throw new Error(`gate usage error: ${out.stderr.trim()}`);
-    return JSON.parse(out.stdout) as GateResult;
+    const result = JSON.parse(out.stdout) as GateResult;
+    return kit ? withKit(result, checkKit(post, kit)) : result;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** Adds the kit's failures to a CLI result and decides the verdict again. */
+export function withKit(result: GateResult, kitFailures: Failure[]): GateResult {
+  const failures = [...result.failures, ...kitFailures];
+  const kit = { status: kitFailures.length === 0 ? ("pass" as const) : ("fail" as const), failures: kitFailures };
+  return { ...result, ...decideVerdict(failures, result.attempt), checks: { ...result.checks, kit }, failures };
 }
 
 export function revisionNote(failures: Failure[]): string {
   const lines = failures.map((f) => `- [${f.rule}] "${f.text}": ${f.detail}`);
   return [
     "A quality check rejected the previous draft of this article. Write it again and fix every point below.",
-    "Every number must come from the source article or the brand facts. A statement that neither supports must be removed, not reworded.",
+    "Every number must come from the source article, the brand facts or the product catalogue. A statement that none of them supports must be removed, not reworded.",
     ...lines,
   ].join("\n");
 }
 
 /** One line per failure, for the run log. */
 export function failureSummary(gate: GateResult): string {
-  return gate.failures.map((f) => `${f.rule}: ${f.detail}`).join("; ");
+  // The offending text goes in too: the Railway log is the only place a
+  // reviewer can see which sentence or claim the gate stopped on.
+  return gate.failures.map((f) => `${f.rule}: ${f.detail} [${f.text}]`).join("; ");
 }
 
 function escapeHtml(s: string): string {

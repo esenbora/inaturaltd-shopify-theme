@@ -17,7 +17,7 @@ const CLEAN_CONTENT = `<h2>Why winter is hard on baby skin</h2>
 <p>Keep the nursery at around 18 to 20°C.</p>
 <p>Try any new product on a small area of skin first. If symptoms persist, speak to your GP or health visitor.</p>
 <h2>Shop with us</h2>
-<p>INature is part of the HemNature network, trusted across Europe for 5+ years, and offers free UK shipping on orders of £25 or more.</p>`;
+<p>INature is a family business founded in December 2023 in Bristol, and offers free UK shipping on orders of £25 or more.</p>`;
 
 const CLEAN_CLAIMS = {
   claims: [
@@ -32,9 +32,9 @@ const CLEAN_CLAIMS = {
       quote: "Een kamertemperatuur tussen 18 en 20 °C is meestal prettig",
     },
     {
-      claim: "INature is part of the HemNature network, trusted across Europe for 5+ years",
+      claim: "INature is a family business founded in December 2023 in Bristol",
       source: BRAND_FILE,
-      quote: "Part of the HemNature network already trusted across Europe for 5+ years",
+      quote: "INature is a family business founded in December 2023 in Bristol",
     },
     {
       claim: "free UK shipping on orders of £25 or more",
