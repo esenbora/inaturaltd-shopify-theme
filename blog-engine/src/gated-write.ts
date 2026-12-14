@@ -71,16 +71,17 @@ export function draftHtml(post: BlogPostContent): string {
 
 const CLAIMS_SYSTEM = `You check a blog draft against its sources. You do not rewrite anything.
 
-List every factual statement in the draft: facts about skin, health, ingredients, products, certifications, the company, shipping, and every statement that contains a number. Opinions, advice phrased as advice, and the closing call to action are not claims.
+List every factual statement in the draft: facts about skin, health, ingredients, products, certifications, the company, shipping, and every statement that contains a number. These are not claims: opinions; advice phrased as advice ("pat the skin dry with a soft towel"); everyday observations about routines and family life ("many babies like a predictable bedtime routine"); sentences that describe another article or a link ("Our guide to bath time covers water temperature"); and the closing call to action.
 
 For each claim return:
 - "claim": the statement as it appears in the draft (English).
 - "source": the file name that supports it, exactly as given (for example "${SOURCE_FILE}", "${BRAND_FILE}" or "${CATALOGUE_FILE}").
 - "quote": a passage copied character for character from that file, in the file's own language, at least 15 characters long. Never translate, paraphrase, shorten words or join passages.
+- "general": true only for widely known background knowledge that a careful UK health visitor would not question and that names no INCIA product, no certification, no company or shipping fact, no number, no skin condition, nothing about pregnancy or breastfeeding and nothing about safety ("sulphates are cleansing agents"). Otherwise false.
 
-If no file supports a claim, still list it, with the best file name and "quote": "". Do not invent a quote to make a claim pass; an empty quote sends the draft to a human, which is the right outcome.
+If no file supports a claim, still list it, with the best file name and "quote": "". Do not invent a quote to make a claim pass; an empty quote on a claim that is not general sends the draft to a human, which is the right outcome.
 
-Reply with JSON only: {"claims":[{"claim":"...","source":"...","quote":"..."}]}`;
+Reply with JSON only: {"claims":[{"claim":"...","source":"...","quote":"...","general":false}]}`;
 
 export async function extractClaims(
   llm: JsonLlm,

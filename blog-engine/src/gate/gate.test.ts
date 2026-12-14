@@ -6,6 +6,7 @@ import path from "node:path";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runGate, type GateResult } from "./cli.js";
+import { backgroundOnly, checkClaims, linkDescriptionOnly, parseClaims } from "./quotes.js";
 
 // Compiled tests live in dist/gate; fixtures stay in src/gate/fixtures.
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -261,6 +262,49 @@ describe("rules", () => {
     assert.ok(rulesFor("Unlike Kokoso, the gel is light.").includes("brand:competitor"));
     assert.ok(rulesFor("HemNature sells other brands.").includes("brand:competitor"));
   });
+
+  test("a negated guarantee is a disclaimer, a promise still fails", () => {
+    assert.ok(!rulesFor("A label claim is a starting point and not a guarantee that no child will react.").includes("promise:guarantee"));
+    assert.ok(!rulesFor("There is no guarantee that a gentle shampoo suits every child.").includes("promise:guarantee"));
+    assert.ok(!rulesFor("We cannot guarantee how every skin will respond.").includes("promise:guarantee"));
+    assert.ok(!rulesFor("Results can never be guaranteed.").includes("promise:guarantee"));
+    assert.ok(rulesFor("We guarantee softer skin in a week.").includes("promise:guarantee"));
+    assert.ok(rulesFor("Softer skin, guaranteed.").includes("promise:guarantee"));
+    assert.ok(rulesFor("It is not greasy and we guarantee you will love it.").includes("promise:guarantee"));
+    assert.ok(rulesFor("Not a guarantee for everyone, but we guarantee the quality.").includes("promise:guarantee"));
+  });
+
+  test("perfectly as an everyday intensifier passes, perfect as a superlative fails", () => {
+    assert.ok(!rulesFor("Dry patches in pregnancy are a perfectly good reason to use a cream.").includes("hype:perfect"));
+    assert.ok(!rulesFor("It is perfectly normal for skin to feel tight in winter.").includes("hype:perfect"));
+    assert.ok(rulesFor("The perfect cream for winter.").includes("hype:perfect"));
+    assert.ok(rulesFor("It is perfectly suited to newborn skin.").includes("hype:perfect"));
+    assert.ok(rulesFor("Skincare perfection in a tube.").includes("hype:perfect"));
+  });
+
+  test("a pronoun reads the product named in the sentence before it", () => {
+    const right = rulesFor("Many mums use the nipple cream. It is also COSMOS Natural certified (ETKO).");
+    assert.ok(!right.includes("claim:cosmos-unlisted-product"), right.join());
+    const wrongLevel = rulesFor("Many mums use the nipple cream. It is COSMOS Organic certified.");
+    assert.ok(wrongLevel.includes("claim:cosmos-unlisted-product"));
+    assert.ok(wrongLevel.includes("claim:certified-organic"));
+    assert.ok(rulesFor("Many parents use the SOS Stick. It is COSMOS Natural certified.").includes("claim:cosmos-unlisted-product"));
+    assert.ok(rulesFor("We love winter walks. It is COSMOS Natural certified.").includes("claim:cosmos-unlisted-product"));
+    const organic = rulesFor("The Natural Deodorant for Sensitive Skin is gentle. It is COSMOS Organic certified (ETKO).");
+    assert.ok(!organic.includes("claim:certified-organic"), organic.join());
+    assert.ok(!organic.includes("claim:cosmos-unlisted-product"), organic.join());
+    // A chain of "It" sentences keeps the product named at its start (the stretch mark draft, 14 Dec).
+    const chain = rulesFor(
+      "That is the thinking behind the INCIA Stretch Mark Gel Cream 75ml. INCIA developed it especially for use through pregnancy. It is made with centella and shea butter. It is also COSMOS Natural certified (ETKO) as a product.",
+    );
+    assert.ok(!chain.includes("claim:cosmos-unlisted-product"), chain.join());
+    // A sentence that names no product and does not refer back ends the chain.
+    assert.ok(
+      rulesFor("Many mums use the nipple cream. Babies sleep better in a calm room. It is COSMOS Natural certified.").includes("claim:cosmos-unlisted-product"),
+    );
+    // The same reading closes the gap the other way: a pronoun no longer hides a wrong vegan claim.
+    assert.ok(rulesFor("Many parents use the SOS Stick. It is vegan.").includes("claim:vegan-not-allowed"));
+  });
 });
 
 describe("numbers", () => {
@@ -311,6 +355,61 @@ describe("quotes", () => {
     const short = gate(scenario({ claims: (s) => s.replace("Fragrance free formulation", "rich cream") }));
     assert.ok(short.json.checks.quotes.failures.some((f) => f.rule === "quotes:quote-too-short"));
     assert.equal(short.json.verdict, "FAIL");
+  });
+});
+
+describe("background claims without a quote", () => {
+  const SOURCES = new Map([["brand.md", "incia products are made in turkey"]]);
+  const run = (claim: string, general: boolean) => checkClaims([{ claim, source: "brand.md", quote: "", general }], SOURCES);
+
+  test("general care knowledge and link descriptions warn instead of failing", () => {
+    for (const claim of [
+      "Sulphates are cleansing agents (surfactants) that make shampoo lather.",
+      "Oil helps skin hold on to moisture.",
+      "Babies often respond well to predictable patterns.",
+    ]) {
+      const r = run(claim, true);
+      assert.deepEqual(r.failures, [], claim);
+      assert.equal(r.warnings.length, 1, claim);
+    }
+    for (const claim of [
+      "Our guide to baby bath time covers water temperature and how often to bathe.",
+      "Our guide to natural baby and pregnancy skincare explains how to keep the routine simple.",
+      "Our guide to baby eczema covers what to look for.",
+    ]) {
+      const link = run(claim, false);
+      assert.deepEqual(link.failures, [], claim);
+      assert.equal(link.warnings.length, 1, claim);
+    }
+  });
+
+  test("an unquoted claim still fails when it is not marked general", () => {
+    assert.equal(run("Sulphates are cleansing agents.", false).failures[0]?.rule, "quotes:empty-quote");
+  });
+
+  test("numbers, products, conditions, certificates, pregnancy and safety always need a quote", () => {
+    for (const claim of [
+      "Cold weather causes eczema.",
+      "A bath twice a week is enough.",
+      "Babies lose 30% more moisture.",
+      "The nipple cream soaks in quickly.",
+      "Centella is suitable in pregnancy.",
+      "Natural oils are safe for newborns.",
+      "Many products are COSMOS certified.",
+      "Lavender oil can treat colic.",
+      "Our guide to nappy rash explains how to treat it.",
+      "Our guide explains that 9 in 10 babies get dry skin.",
+    ]) {
+      assert.equal(backgroundOnly(claim), false, claim);
+      assert.equal(linkDescriptionOnly(claim), false, claim);
+      assert.equal(run(claim, true).failures[0]?.rule, "quotes:empty-quote", claim);
+    }
+  });
+
+  test("parseClaims keeps the general flag and defaults it to false", () => {
+    const [a, b] = parseClaims(JSON.stringify({ claims: [{ claim: "x", source: "s", quote: "", general: true }, { claim: "y", source: "s", quote: "" }] }));
+    assert.equal(a?.general, true);
+    assert.equal(b?.general, false);
   });
 });
 

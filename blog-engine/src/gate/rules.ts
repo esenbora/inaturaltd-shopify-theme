@@ -85,7 +85,12 @@ interface Rule {
   id: string;
   pattern: RegExp;
   message: string;
+  /** Spans removed from the sentence before matching (global regex), e.g. a negated use. */
+  ignore?: RegExp;
 }
+
+// "not a guarantee", "no guarantee", "cannot guarantee", "never be guaranteed": a disclaimer, not a promise.
+const NOT_GUARANTEE = /\b(?:not|no|never|isn'?t|aren'?t|cannot|can'?t|without)\s+(?:(?:a|any|be|been|always|ever)\s+)?guarantee[ds]?\b/gi;
 
 const HYPE: Rule[] = [
   { id: "hype:best", pattern: /\bbest\b/i, message: "'best' is a banned superlative (every 'best' is flagged; a human decides)" },
@@ -94,7 +99,12 @@ const HYPE: Rule[] = [
   { id: "hype:game-changing", pattern: /\bgame[- ]chang(ing|er|ers)\b/i, message: "hype word" },
   { id: "hype:number-one", pattern: /\bnumber (one|1)\b|\bno\.? ?1\b|(?<![\w&])#\s?1\b/i, message: "'number one' / '#1' claim" },
   { id: "hype:unbeatable", pattern: /\bunbeatable\b/i, message: "hype word" },
-  { id: "hype:perfect", pattern: /\bperfect(ly|ion)?\b/i, message: "superlative; kit prefers concrete benefit" },
+  {
+    id: "hype:perfect",
+    // "perfectly normal / good / fine" is an everyday intensifier, not a product superlative.
+    pattern: /\bperfect(?:ion)?\b|\bperfectly\b(?!\s+(?:normal|good|fine|reasonable|okay|ok|common|understandable|acceptable|usual)\b)/i,
+    message: "superlative; kit prefers concrete benefit",
+  },
   { id: "hype:ultimate", pattern: /\bultimate(ly)?\b/i, message: "hype word" },
   { id: "hype:guaranteed-results", pattern: /\bguaranteed results?\b/i, message: "guaranteed results" },
   { id: "avoided:unleash", pattern: /\bunleash(es|ed|ing)?\b/i, message: "avoided word (01-marka-ve-ses.md)" },
@@ -132,7 +142,7 @@ const BANNED_CLAIMS: Rule[] = [
 ];
 
 const GUARANTEE_URGENCY: Rule[] = [
-  { id: "promise:guarantee", pattern: /\bguarantee[ds]?\b|\bguaranteeing\b/i, message: "guarantee language" },
+  { id: "promise:guarantee", pattern: /\bguarantee[ds]?\b|\bguaranteeing\b/i, message: "guarantee language", ignore: NOT_GUARANTEE },
   { id: "promise:100-safe", pattern: /\b100\s?%\s*safe\b/i, message: "'100% safe' claim" },
   { id: "promise:risk-free", pattern: /\brisk[- ]free\b/i, message: "risk-free claim" },
   { id: "urgency:limited-time", pattern: /\blimited[- ]time\b/i, message: "false urgency" },
@@ -146,9 +156,9 @@ const GUARANTEE_URGENCY: Rule[] = [
 // 03: "hastalık adı ile iyileştirme fiilinin bir arada kullanılması yasaktır."
 // Disease/condition terms: the file's table plus the conditions named in 01 and 03.
 // Stricter reading: negations ("does not treat eczema") are flagged too.
-const CONDITION =
+export const CONDITION =
   /\b(eczema|atopic|psoriasis|dermatitis|acne|rosacea|nappy rash|diaper rash|thrush|cradle cap|impetigo|ringworm|infections?|infected|bacteria|bacterial|cracked skin|stretch marks?|sunburn|wounds?|scars?)\b/i;
-const CURE_VERB =
+export const CURE_VERB =
   /\b(treat(s|ed|ing|ment|ments)?|cure[sd]?|curing|heal(s|ed|ing)?|eliminat(e|es|ed|ing)|prevent(s|ed|ing)?|remed(y|ies)|kill(s|ed|ing)?|get rid of)\b/i;
 const CLINICALLY_PROVEN = /\bclinically (proven|tested|shown)\b/i;
 
@@ -183,6 +193,10 @@ const ORGANIC = /\b(?:certified[- ])?organic\b/i;
 const COSMOS = /\bcosmos(?:\s+(natural|organic))?\b/i;
 // The kit explains a COSMOS level in one sentence when it first comes up. That
 // sentence names the standard, not a product, and is allowed as long as it stays so.
+// A sentence that refers back to the product named in the sentence before it:
+// "It is also COSMOS Natural certified." The product rules read the previous sentence's products.
+const REFERS_BACK =
+  /^\s*(?:it|its|this|that|they|these|both|the (?:cream|gel|gel cream|balm|oil|soap|stick|spray|deodorant|roll-on|lotion|shampoo|wash|formula|product|set))\b|\b(?:it|its|they|them)\b/i;
 const COSMOS_DEFINITION = /^\s*(?:the )?cosmos (?:natural|organic)(?: certification| standard| signature| label)? (?:means|shows|indicates|confirms|requires|adds|goes)\b/i;
 const VEGAN = /\bvegan\b/i;
 const NOT_VEGAN = /\b(?:not|never|isn'?t|aren'?t)\b[^.!?]{0,20}\bvegan\b/i;
@@ -197,9 +211,23 @@ function names(entries: CatalogueEntry[]): string {
   return entries.map((e) => e.name).join(", ");
 }
 
-/** Product-aware certificate, vegan and per-product wording (Ferhat, 13 Dec 2026). */
-function productRules(s: string, out: Failure[]): void {
-  const named = namedEntries(s);
+/**
+ * The products a sentence is about: the ones it names, or, when it names none and
+ * refers back ("It is ...", "INCIA developed it ..."), the subject of the sentence
+ * before it. A chain of such sentences keeps the product named at its start; a
+ * sentence with no product and no pronoun ends it.
+ */
+function subjectOf(s: string, previous: CatalogueEntry[]): CatalogueEntry[] {
+  const own = namedEntries(s);
+  return own.length === 0 && REFERS_BACK.test(s) ? previous : own;
+}
+
+/**
+ * Product-aware certificate, vegan and per-product wording (Ferhat, 13 Dec 2026).
+ * `named` is the sentence's subject (see subjectOf), so a pronoun neither hides a
+ * wrong claim nor fails a right one.
+ */
+function productRules(s: string, named: CatalogueEntry[], out: Failure[]): void {
   const products = named.filter((e) => e.set !== true);
   const sets = named.filter((e) => e.set === true);
   const definition = named.length === 0 && COSMOS_DEFINITION.test(s);
@@ -243,7 +271,7 @@ function fail(rule: string, text: string, detail: string): Failure {
 function applyRules(sentences: string[], rules: Rule[], out: Failure[]): void {
   for (const s of sentences) {
     for (const r of rules) {
-      const m = r.pattern.exec(s);
+      const m = r.pattern.exec(r.ignore ? s.replace(r.ignore, "") : s);
       if (m) out.push(fail(r.id, s, `${r.message}: matched "${m[0]}"`));
     }
   }
@@ -273,6 +301,7 @@ export function checkRules(body: string): Failure[] {
   applyRules(sentences, STYLE, out);
   applyRules(sentences, BANNED_CLAIMS, out);
 
+  let subject: CatalogueEntry[] = [];
   for (const s of sentences) {
     // Medical: condition + cure verb in the same sentence.
     const cond = CONDITION.exec(s);
@@ -288,7 +317,8 @@ export function checkRules(body: string): Failure[] {
     const al = /\balumin(i)?um[- ]free\b|\b(free (from|of)|no|without)\s+alumin(i)?um\b(?!\s+chlorohydrate)/i.exec(s);
     if (al) out.push(fail("claim:aluminium-free", s, `"${al[0]}": INCIA deodorants contain potassium alum (an aluminium compound); say "free from aluminium chlorohydrate"`));
 
-    productRules(s, out);
+    subject = subjectOf(s, subject);
+    productRules(s, subject, out);
 
     const fl = FLUORIDE_FREE.exec(s);
     const better = BETTER.exec(s);

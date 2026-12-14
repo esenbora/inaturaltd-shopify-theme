@@ -2,12 +2,46 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { namedEntries } from "../catalogue.js";
+import { CONDITION, CURE_VERB } from "./rules.js";
 import { type Failure, clip, normalizeForMatch, plainSource } from "./text.js";
 
 export interface Claim {
   claim: string;
   source: string;
   quote: string;
+  /** The extractor's mark for widely known background knowledge that no file needs to back. */
+  general?: boolean;
+}
+
+// A claim that only describes another article: "Our guide to bath time covers water temperature."
+const LINK_DESCRIPTION = /^\s*(?:our|this|the|another|a)\s+(?:guide|article|post|blog post)\b/i;
+// What a claim may never carry without a quote, however general the extractor thinks it is.
+const NUMBERS =
+  /\d|\b(?:one in|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|twice|per ?cent|percent|hundreds?|thousands?|millions?|dozens?|most|majority)\b/i;
+const BRAND_AND_PROMISES =
+  /\b(?:incia|inature|cosmos|etko|certif\w*|vegan|organic|natural origin|cruelty[- ]free|dermatolog\w*|tested|award\w*|shipping|delivery|postage|returns?|safe|safer|safety|allerg\w*)\b/i;
+const PREGNANCY = /\b(?:pregnan\w*|breastfe\w*)\b/i;
+
+const unquotable = (claim: string): boolean =>
+  NUMBERS.test(claim) || BRAND_AND_PROMISES.test(claim) || CURE_VERB.test(claim) || namedEntries(claim).length > 0;
+
+/**
+ * True when an unquoted claim is plain background knowledge: no number, no product,
+ * no brand or certificate, no skin condition or cure verb, nothing about pregnancy
+ * or safety. Only such a claim may pass without a quote, and only as a warning.
+ */
+export function backgroundOnly(claim: string): boolean {
+  return !unquotable(claim) && !CONDITION.test(claim) && !PREGNANCY.test(claim);
+}
+
+/**
+ * True when a claim only points at another article ("Our guide to baby eczema covers
+ * ..."). The linked article's topic may be a condition or pregnancy; what it says
+ * about it may not carry a number, a product, the brand or a cure.
+ */
+export function linkDescriptionOnly(claim: string): boolean {
+  return LINK_DESCRIPTION.test(claim) && !unquotable(claim);
 }
 
 export const MIN_QUOTE_CHARS = 15;
@@ -37,7 +71,7 @@ export function parseClaims(raw: string): Claim[] {
   return list.map((item: unknown) => {
     const o = (item ?? {}) as Record<string, unknown>;
     const s = (k: string): string => (typeof o[k] === "string" ? (o[k] as string) : "");
-    return { claim: s("claim"), source: s("source"), quote: s("quote") };
+    return { claim: s("claim"), source: s("source"), quote: s("quote"), general: o.general === true };
   });
 }
 
@@ -68,7 +102,13 @@ export function checkClaims(claims: Claim[], sources: Map<string, string>): { fa
     }
     const q = normalizeForMatch(c.quote);
     if (q === "") {
-      bad("quotes:empty-quote", c, "claim has an empty quote");
+      // General care knowledge and link descriptions are not product facts; they are
+      // listed for a human to skim, not to block the draft.
+      if ((c.general === true && backgroundOnly(c.claim)) || linkDescriptionOnly(c.claim)) {
+        warnings.push(`background claim without a quote (not blocking): "${clip(c.claim, 160)}"`);
+      } else {
+        bad("quotes:empty-quote", c, "claim has an empty quote");
+      }
       continue;
     }
     if (c.source === "" || c.source !== path.basename(c.source)) {

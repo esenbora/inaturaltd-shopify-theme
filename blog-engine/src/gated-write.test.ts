@@ -153,6 +153,16 @@ describe("writeWithGate", () => {
     assert.ok(r.gate.failures.some((x) => x.rule === "quotes:empty-quote"));
   });
 
+  test("an unquoted claim the extractor marks as general knowledge warns but passes", async () => {
+    const background = {
+      claims: [...CLEAN_CLAIMS.claims, { claim: "Soft, breathable fabrics help keep skin comfortable", source: SOURCE_FILE, quote: "", general: true }],
+    };
+    const f = fakes([draft(CLEAN_CONTENT)], [background]);
+    const r = await writeWithGate(f.deps, input());
+    assert.equal(r.gate.verdict, "PASS", JSON.stringify(r.gate.failures));
+    assert.ok(r.gate.warnings.some((w) => /background claim/.test(w)));
+  });
+
   test("the old £20 free-shipping line fails: the brand facts only back £25", async () => {
     const source = "<p>De huid van baby's is dunner dan die van volwassenen en verliest sneller vocht.</p>";
     const content = `<p>A baby's skin is thinner than an adult's and loses moisture faster.</p>
