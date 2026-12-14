@@ -197,6 +197,25 @@ const COSMOS = /\bcosmos(?:\s+(natural|organic))?\b/i;
 // "It is also COSMOS Natural certified." The product rules read the previous sentence's products.
 const REFERS_BACK =
   /^\s*(?:it|its|this|that|they|these|both|the (?:cream|gel|gel cream|balm|oil|soap|stick|spray|deodorant|roll-on|lotion|shampoo|wash|formula|product|set))\b|\b(?:it|its|they|them)\b/i;
+// A sentence that brings in a product the catalogue cannot name ("Our nappy cream sits
+// beside it", "Pair it with a barrier balm") or speaks for several products ("all of
+// them", "the whole range") is about something else, so the chain ends there.
+const OTHER_SUBJECT = new RegExp(
+  [
+    String.raw`\b(?:all|every|each|most|many|several|some)\s+(?:of\s+)?(?:them|these|those|our|the|its|incia|products?)\b`,
+    String.raw`\b(?:whole|entire|full|incia|our)\s+(?:product\s+)?(?:range|line|collection)\b`,
+    String.raw`\b(?:another|other|others|sister|companion)\b`,
+    String.raw`\b(?:our|your|their)\s+(?:(?!of\b)[\w-]+\s+){0,2}(?:creams?|balms?|gels?|soaps?|shampoos?|lotions?|wash(?:es)?|deodorants?|roll-ons?|sprays?|sunscreens?|toothpastes?|serums?|masks?|sticks?|oils?|products?)\b`,
+    // "a product" alone is how a sentence describes the one it carries ("certified as a product").
+    String.raw`\b(?:a|an)\s+(?:(?!of\b)[\w-]+\s+){0,2}(?:creams?|balms?|gels?|soaps?|shampoos?|lotions?|wash(?:es)?|deodorants?|roll-ons?|sprays?|sunscreens?|toothpastes?|serums?|masks?|sticks?|oils?)\b`,
+  ].join("|"),
+  "i",
+);
+// "It is a light gel cream." describes the product the chain carries, not a new one.
+const DESCRIBES_ITSELF = /^\W*it(?:\s+is|['’]s)\s+an?\s+/i;
+// A certificate is the one claim a borrowed subject can make pass, so only a sentence
+// whose subject is "It" borrows it there: "It is also COSMOS Natural certified."
+const PRONOUN_SUBJECT = /^\W*it(?:['’]s)?\b/i;
 const COSMOS_DEFINITION = /^\s*(?:the )?cosmos (?:natural|organic)(?: certification| standard| signature| label)? (?:means|shows|indicates|confirms|requires|adds|goes)\b/i;
 const VEGAN = /\bvegan\b/i;
 const NOT_VEGAN = /\b(?:not|never|isn'?t|aren'?t)\b[^.!?]{0,20}\bvegan\b/i;
@@ -212,25 +231,25 @@ function names(entries: CatalogueEntry[]): string {
 }
 
 /**
- * The products a sentence is about: the ones it names, or, when it names none and
- * refers back ("It is ...", "INCIA developed it ..."), the subject of the sentence
- * before it. A chain of such sentences keeps the product named at its start; a
- * sentence with no product and no pronoun ends it.
+ * True when a sentence that names no product is still about the one before it: it
+ * refers back ("It is ...", "INCIA developed it ...") and brings in no other product.
+ * A chain of such sentences keeps the product named at its start.
  */
-function subjectOf(s: string, previous: CatalogueEntry[]): CatalogueEntry[] {
-  const own = namedEntries(s);
-  return own.length === 0 && REFERS_BACK.test(s) ? previous : own;
+function borrowsSubject(s: string): boolean {
+  return REFERS_BACK.test(s) && !OTHER_SUBJECT.test(s.replace(DESCRIBES_ITSELF, ""));
 }
 
 /**
  * Product-aware certificate, vegan and per-product wording (Ferhat, 13 Dec 2026).
- * `named` is the sentence's subject (see subjectOf), so a pronoun neither hides a
- * wrong claim nor fails a right one.
+ * `named` is the sentence's subject, borrowed along a pronoun chain, so a pronoun
+ * cannot hide a wrong vegan or banned-word claim. `certified` is the subject the
+ * organic and COSMOS rules may accept: borrowed only by a sentence that opens with
+ * "It", so a borrowed product never vouches for something else.
  */
-function productRules(s: string, named: CatalogueEntry[], out: Failure[]): void {
-  const products = named.filter((e) => e.set !== true);
-  const sets = named.filter((e) => e.set === true);
-  const definition = named.length === 0 && COSMOS_DEFINITION.test(s);
+function productRules(s: string, named: CatalogueEntry[], certified: CatalogueEntry[], out: Failure[]): void {
+  const products = certified.filter((e) => e.set !== true);
+  const sets = certified.filter((e) => e.set === true);
+  const definition = certified.length === 0 && COSMOS_DEFINITION.test(s);
 
   // "Organic" only about the two COSMOS Organic products, and only when the sentence names them.
   const org = ORGANIC.exec(s);
@@ -317,8 +336,9 @@ export function checkRules(body: string): Failure[] {
     const al = /\balumin(i)?um[- ]free\b|\b(free (from|of)|no|without)\s+alumin(i)?um\b(?!\s+chlorohydrate)/i.exec(s);
     if (al) out.push(fail("claim:aluminium-free", s, `"${al[0]}": INCIA deodorants contain potassium alum (an aluminium compound); say "free from aluminium chlorohydrate"`));
 
-    subject = subjectOf(s, subject);
-    productRules(s, subject, out);
+    const own = namedEntries(s);
+    subject = own.length > 0 ? own : borrowsSubject(s) ? subject : [];
+    productRules(s, subject, own.length > 0 || PRONOUN_SUBJECT.test(s) ? subject : [], out);
 
     const fl = FLUORIDE_FREE.exec(s);
     const better = BETTER.exec(s);

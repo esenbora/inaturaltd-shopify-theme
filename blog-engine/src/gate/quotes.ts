@@ -14,17 +14,29 @@ export interface Claim {
   general?: boolean;
 }
 
-// A claim that only describes another article: "Our guide to bath time covers water temperature."
-const LINK_DESCRIPTION = /^\s*(?:our|this|the|another|a)\s+(?:guide|article|post|blog post)\b/i;
+// A claim that only describes one of our own articles: "Our guide to bath time covers water temperature."
+const LINK_DESCRIPTION = /^\s*our\s+(?:guide|article|post|blog post)\b/i;
+// Wording that turns a link description into a claim about its topic:
+// "explains that retinol must be avoided", "shows how olive oil loosens the scales".
+const LINK_CLAIM =
+  /\b(?:that|must|should|needs?|avoid\w*|never|always|why|says?|said|proves?|recommends?)\b|\bhow\s+(?!to\b|often\b|long\b|much\b|many\b)/i;
 // What a claim may never carry without a quote, however general the extractor thinks it is.
 const NUMBERS =
   /\d|\b(?:one in|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|twice|per ?cent|percent|hundreds?|thousands?|millions?|dozens?|most|majority)\b/i;
 const BRAND_AND_PROMISES =
   /\b(?:incia|inature|cosmos|etko|certif\w*|vegan|organic|natural origin|cruelty[- ]free|dermatolog\w*|tested|award\w*|shipping|delivery|postage|returns?|safe|safer|safety|allerg\w*)\b/i;
 const PREGNANCY = /\b(?:pregnan\w*|breastfe\w*)\b/i;
+// Harm and effect claims ("parabens are linked to cancer", "oatmeal relieves itching")
+// need a source even when they name no condition.
+const HEALTH_EFFECT =
+  /\b(?:cancer\w*|carcinogen\w*|toxi\w*|harm\w*|danger\w*|hazard\w*|poison\w*|irritat\w*|itch\w*|burn\w*|sting\w*|rash\w*|inflam\w*|absorb\w*|chemicals?|hormon\w*|endocrine|disrupt\w*|linked|caus\w*|risk\w*|reliev\w*|relief|sooth\w*|calm(?:s|ing)|reduc\w*|repair\w*|protect\w*)\b/i;
 
 const unquotable = (claim: string): boolean =>
-  NUMBERS.test(claim) || BRAND_AND_PROMISES.test(claim) || CURE_VERB.test(claim) || namedEntries(claim).length > 0;
+  NUMBERS.test(claim) ||
+  BRAND_AND_PROMISES.test(claim) ||
+  CURE_VERB.test(claim) ||
+  HEALTH_EFFECT.test(claim) ||
+  namedEntries(claim).length > 0;
 
 /**
  * True when an unquoted claim is plain background knowledge: no number, no product,
@@ -36,12 +48,13 @@ export function backgroundOnly(claim: string): boolean {
 }
 
 /**
- * True when a claim only points at another article ("Our guide to baby eczema covers
- * ..."). The linked article's topic may be a condition or pregnancy; what it says
- * about it may not carry a number, a product, the brand or a cure.
+ * True when a claim only points at one of our articles ("Our guide to baby eczema
+ * covers what to look for."). The linked article's topic may be a condition or
+ * pregnancy; the sentence may name that topic but say nothing about it: no "that"
+ * clause, no advice, no number, product, brand, cure or effect.
  */
 export function linkDescriptionOnly(claim: string): boolean {
-  return LINK_DESCRIPTION.test(claim) && !unquotable(claim);
+  return LINK_DESCRIPTION.test(claim) && !LINK_CLAIM.test(claim) && !unquotable(claim);
 }
 
 export const MIN_QUOTE_CHARS = 15;

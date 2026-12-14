@@ -88,12 +88,16 @@ interface TaskReply {
   cost: number;
 }
 
+/** The live endpoints answer in seconds; a call still open after this is hung. */
+const TIMEOUT_MS = 120_000;
+
 async function callDataForSeo(creds: Credentials, path: string, task: Record<string, unknown>): Promise<TaskReply> {
   const auth = Buffer.from(`${creds.login}:${creds.password}`).toString("base64");
   const res = await fetch(`${API}${path}`, {
     method: "POST",
     headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
     body: JSON.stringify([task]),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`DataForSEO ${res.status} on ${path}: ${text.slice(0, 200)}`);

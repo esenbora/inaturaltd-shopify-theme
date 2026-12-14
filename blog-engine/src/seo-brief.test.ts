@@ -291,4 +291,14 @@ describe("search data for the daily writer", () => {
     });
     assert.deepEqual(thrown, { brief: null, reason: "socket hang up" });
   });
+
+  test("every DataForSEO call carries a timeout, so a hung connection cannot stall the run", async () => {
+    let signal: AbortSignal | null | undefined;
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      signal = init?.signal;
+      return new Response("Payment Required", { status: 402 });
+    }) as typeof fetch;
+    await searchData(creds, ["baby oil"]);
+    assert.ok(signal instanceof AbortSignal);
+  });
 });

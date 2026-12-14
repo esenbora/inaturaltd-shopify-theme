@@ -304,6 +304,35 @@ describe("rules", () => {
     );
     // The same reading closes the gap the other way: a pronoun no longer hides a wrong vegan claim.
     assert.ok(rulesFor("Many parents use the SOS Stick. It is vegan.").includes("claim:vegan-not-allowed"));
+    // A product's own description keeps the chain.
+    const described = rulesFor(
+      "That is the thinking behind the INCIA Stretch Mark Gel Cream 75ml. It is a light gel cream. It is also COSMOS Natural certified (ETKO).",
+    );
+    assert.ok(!described.includes("claim:cosmos-unlisted-product"), described.join());
+    const blend = rulesFor(
+      "That is the thinking behind the INCIA Stretch Mark Gel Cream 75ml. It contains a blend of oils. It is also COSMOS Natural certified (ETKO).",
+    );
+    assert.ok(!blend.includes("claim:cosmos-unlisted-product"), blend.join());
+  });
+
+  test("a borrowed product never vouches for an organic or COSMOS claim about something else", () => {
+    for (const text of [
+      "The Natural Deodorant for Sensitive Skin is COSMOS Organic certified. In fact, all of them are certified organic.",
+      "The Natural Deodorant for Sensitive Skin is COSMOS Organic certified. Our nappy cream sits beside it and is certified organic too.",
+      "The Natural Deodorant for Sensitive Skin is COSMOS Organic certified. Our nappy cream sits beside it. It is certified organic too.",
+      "The Natural Deodorant for Sensitive Skin is COSMOS Organic certified. Pair it with a barrier balm. It is certified organic too.",
+      "The Natural Deodorant for Sensitive Skin is COSMOS Organic certified. Its sister product is certified organic too.",
+      "Our foaming hand soap is COSMOS Organic certified.\n\n## Why parents choose it\n\nIt makes hand washing fun.\n\nThe whole INCIA range is organic, and parents love it.",
+    ]) {
+      assert.ok(rulesFor(text).includes("claim:certified-organic"), text);
+    }
+    for (const text of [
+      "The nipple cream is gentle. Our baby balm goes well with it and is COSMOS Natural certified.",
+      "The baby sunscreen is popular. Like it, the whole range is COSMOS Natural certified.",
+      "Many mums use the nipple cream. It sits well with other balms. It is COSMOS Natural certified.",
+    ]) {
+      assert.ok(rulesFor(text).includes("claim:cosmos-unlisted-product"), text);
+    }
   });
 });
 
@@ -399,10 +428,33 @@ describe("background claims without a quote", () => {
       "Lavender oil can treat colic.",
       "Our guide to nappy rash explains how to treat it.",
       "Our guide explains that 9 in 10 babies get dry skin.",
+      // Harm and effect claims, with no condition named (thinker review, 14 Dec).
+      "Parabens are linked to breast cancer.",
+      "Talc is carcinogenic for babies.",
+      "Baby skin absorbs chemicals far more readily than adult skin.",
+      "Essential oils can burn a newborn's skin.",
+      "Oatmeal baths relieve itchy skin.",
+      "Fragrance-free products stop irritation.",
     ]) {
       assert.equal(backgroundOnly(claim), false, claim);
       assert.equal(linkDescriptionOnly(claim), false, claim);
       assert.equal(run(claim, true).failures[0]?.rule, "quotes:empty-quote", claim);
+    }
+  });
+
+  test("a link description that says something about its topic is a claim", () => {
+    for (const claim of [
+      "Our guide to pregnancy skincare explains that retinol must be avoided while pregnant.",
+      "Our guide to cradle cap explains that olive oil loosens and clears the scales.",
+      "Our guide shows how olive oil loosens cradle cap scales.",
+      "Our guide explains why fragrance upsets newborn skin.",
+      "Our article says babies need a bath every day.",
+      "A guide from the NHS says babies need vitamin D drops every day.",
+      "This article shows how oatmeal baths relieve eczema flare-ups.",
+      "The article covers baby eczema.",
+    ]) {
+      assert.equal(linkDescriptionOnly(claim), false, claim);
+      assert.equal(run(claim, false).failures[0]?.rule, "quotes:empty-quote", claim);
     }
   });
 
