@@ -233,6 +233,13 @@ describe("rules", () => {
   test("per-product banned words", () => {
     assert.ok(rulesFor("The nourishing gel feels oily at first.").includes("product:banned-word"));
     assert.ok(rulesFor("The nipple cream is rich in beeswax.").includes("product:banned-word"));
+    assert.ok(rulesFor("The kids shampoo is tear-free.").includes("product:banned-word"));
+    for (const text of [
+      "The kids shampoo is a gel shampoo. It also works as a body wash. It is not tear-free, so keep it away from your baby's eyes.",
+      "The kids shampoo isn't tear-free.",
+    ]) {
+      assert.ok(!rulesFor(text).includes("product:banned-word"), text);
+    }
     assert.ok(rulesFor("The insect repellent soothes bites.").includes("product:banned-word"));
     assert.ok(!rulesFor("The insect repellent helps keep midges and mosquitoes away.").includes("product:banned-word"));
   });
@@ -329,9 +336,45 @@ describe("rules", () => {
     for (const text of [
       "The nipple cream is gentle. Our baby balm goes well with it and is COSMOS Natural certified.",
       "The baby sunscreen is popular. Like it, the whole range is COSMOS Natural certified.",
-      "Many mums use the nipple cream. It sits well with other balms. It is COSMOS Natural certified.",
+      "Many mums use the nipple cream. It sits well with our nappy balm. It is COSMOS Natural certified.",
+      "The baby sunscreen is popular. It and the face cream are both COSMOS Natural certified.",
+      "The nipple cream is COSMOS Natural certified. It is COSMOS Natural certified, and so is the nappy balm.",
+      "The nipple cream is COSMOS Natural certified. The nappy balm is too.",
+      "The nipple cream and our nappy balm are COSMOS Natural certified.",
     ]) {
       assert.ok(rulesFor(text).includes("claim:cosmos-unlisted-product"), text);
+    }
+    // Shapes found by the second review (14 Dec): only "It is [also] ... certified" carries a certificate.
+    for (const tail of [
+      "It and the nappy cream are both certified organic.",
+      "It is certified organic, as is the nappy cream.",
+      "It, like everything we stock, is certified organic.",
+      "It's certified organic, just like the rest of the range.",
+      "It is certified organic, like everything INCIA makes.",
+      "It is one of many certified organic products we sell.",
+      "It is from a certified organic line.",
+      "The nappy cream is too.",
+      "So is our nappy cream.",
+    ]) {
+      const text = `The Natural Deodorant for Sensitive Skin is COSMOS Organic certified. ${tail}`;
+      assert.ok(rulesFor(text).includes("claim:certified-organic"), text);
+    }
+    assert.ok(rulesFor("The Natural Deodorant for Sensitive Skin and our nappy cream are certified organic.").includes("claim:certified-organic"));
+  });
+
+  test("a description of the product keeps the chain, so its certificate still passes", () => {
+    for (const text of [
+      "Many mums use the nipple cream. It sits well with other balms. It is COSMOS Natural certified.",
+      "The nipple cream is easy to use. It glides on like a soft balm. It is also COSMOS Natural certified (ETKO).",
+      "The Natural Deodorant for Sensitive Skin suits sensitive underarms. It suits anyone who finds other deodorants sting. It is COSMOS Organic certified (ETKO).",
+      "The nipple cream comes in a small tube. It spreads like a lotion and soaks in. It is COSMOS Natural certified.",
+      "The nipple cream is a mum favourite. It works as a balm for dry lips too. It is COSMOS Natural certified by ETKO.",
+      "The Natural Deodorant for Sensitive Skin is gentle. Most of its ingredients are plant-based. It is certified organic.",
+      "The nipple cream is gentle. The cream is also COSMOS Natural certified.",
+      "The Kids Foaming Hand Soap is fun at bath time. So is the Natural Deodorant for Sensitive Skin.",
+    ]) {
+      const r = rulesFor(text);
+      assert.ok(!r.includes("claim:cosmos-unlisted-product") && !r.includes("claim:certified-organic"), `${text} -> ${r.join()}`);
     }
   });
 });
@@ -435,6 +478,14 @@ describe("background claims without a quote", () => {
       "Essential oils can burn a newborn's skin.",
       "Oatmeal baths relieve itchy skin.",
       "Fragrance-free products stop irritation.",
+      "Talc can damage a baby's lungs.",
+      "Essential oils can blister a newborn's skin.",
+      "Parabens mimic oestrogen.",
+      "Sulphates strip the skin barrier.",
+      "Mineral oil clogs pores.",
+      "Silicones suffocate the skin.",
+      "Fragrance-free products stop flare-ups.",
+      "Oatmeal baths ease dryness.",
     ]) {
       assert.equal(backgroundOnly(claim), false, claim);
       assert.equal(linkDescriptionOnly(claim), false, claim);
@@ -452,6 +503,12 @@ describe("background claims without a quote", () => {
       "A guide from the NHS says babies need vitamin D drops every day.",
       "This article shows how oatmeal baths relieve eczema flare-ups.",
       "The article covers baby eczema.",
+      "Our guide to cradle cap explains olive oil loosens the scales.",
+      "Our guide to baby bathing explains bathing every day dries out newborn skin.",
+      "Our guide to eczema explains steroid creams thin the skin.",
+      "Our guide to colic explains gripe water works.",
+      "Our guide to pregnancy explains which oils to skip.",
+      "Our guide to pregnancy skincare lists retinol as an ingredient to skip.",
     ]) {
       assert.equal(linkDescriptionOnly(claim), false, claim);
       assert.equal(run(claim, false).failures[0]?.rule, "quotes:empty-quote", claim);

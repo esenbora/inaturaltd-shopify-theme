@@ -14,12 +14,16 @@ export interface Claim {
   general?: boolean;
 }
 
-// A claim that only describes one of our own articles: "Our guide to bath time covers water temperature."
-const LINK_DESCRIPTION = /^\s*our\s+(?:guide|article|post|blog post)\b/i;
-// Wording that turns a link description into a claim about its topic:
-// "explains that retinol must be avoided", "shows how olive oil loosens the scales".
+// A claim that only describes one of our own articles: "Our guide to bath time covers
+// water temperature." The verbs are a closed list; "explains" may only be followed by
+// an open question ("explains how to keep the routine simple"), never by a statement
+// ("explains olive oil loosens the scales").
+const LINK_DESCRIPTION =
+  /^\s*our\s+(?:guide|article|post|blog post)\b[^.!?]*?\s(?:(explains)|covers|walks you through|goes through|goes into|looks at|has more on|has more detail on)\s+(.+)$/i;
+const OPEN_QUESTION = /^(?:how\s+(?:to|often|long|much)\b|what\s+to\s+(?:look\s+for|expect)\b|the\s+basics\b|step\s+by\s+step\b)/i;
+// Wording that turns a link description into a claim about its topic.
 const LINK_CLAIM =
-  /\b(?:that|must|should|needs?|avoid\w*|never|always|why|says?|said|proves?|recommends?)\b|\bhow\s+(?!to\b|often\b|long\b|much\b|many\b)/i;
+  /\b(?:that|must|should|needs?|avoid\w*|skip\w*|never|always|why|which|says?|said|proves?|recommends?|works?|best|worst)\b|\bhow\s+(?!to\b|often\b|long\b|much\b)/i;
 // What a claim may never carry without a quote, however general the extractor thinks it is.
 const NUMBERS =
   /\d|\b(?:one in|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|twice|per ?cent|percent|hundreds?|thousands?|millions?|dozens?|most|majority)\b/i;
@@ -29,7 +33,7 @@ const PREGNANCY = /\b(?:pregnan\w*|breastfe\w*)\b/i;
 // Harm and effect claims ("parabens are linked to cancer", "oatmeal relieves itching")
 // need a source even when they name no condition.
 const HEALTH_EFFECT =
-  /\b(?:cancer\w*|carcinogen\w*|toxi\w*|harm\w*|danger\w*|hazard\w*|poison\w*|irritat\w*|itch\w*|burn\w*|sting\w*|rash\w*|inflam\w*|absorb\w*|chemicals?|hormon\w*|endocrine|disrupt\w*|linked|caus\w*|risk\w*|reliev\w*|relief|sooth\w*|calm(?:s|ing)|reduc\w*|repair\w*|protect\w*)\b/i;
+  /\b(?:cancer\w*|carcinogen\w*|toxi\w*|harm\w*|danger\w*|hazard\w*|poison\w*|irritat\w*|itch\w*|burn\w*|sting\w*|rash\w*|inflam\w*|absorb\w*|chemicals?|hormon\w*|oestrogen\w*|estrogen\w*|endocrine|disrupt\w*|mimic\w*|upset\w*|linked|caus\w*|risk\w*|reliev\w*|relief|sooth\w*|calm(?:s|ing)|eas(?:e|es|ed|ing)|reduc\w*|repair\w*|protect\w*|damag\w*|blister\w*|strip\w*|clog\w*|suffocat\w*|flare\w*|react\w*|sensitis\w*|sensitiz\w*|trigger\w*|worsen\w*|aggravat\w*|weaken\w*|lungs?|dr(?:y|ies|ied|ying)\s+out|thin(?:s|ning)?\s+(?:the\s+)?skin)\b/i;
 
 const unquotable = (claim: string): boolean =>
   NUMBERS.test(claim) ||
@@ -54,7 +58,9 @@ export function backgroundOnly(claim: string): boolean {
  * clause, no advice, no number, product, brand, cure or effect.
  */
 export function linkDescriptionOnly(claim: string): boolean {
-  return LINK_DESCRIPTION.test(claim) && !LINK_CLAIM.test(claim) && !unquotable(claim);
+  const m = LINK_DESCRIPTION.exec(claim);
+  if (!m || LINK_CLAIM.test(claim) || unquotable(claim)) return false;
+  return m[1] === undefined || OPEN_QUESTION.test(m[2] ?? "");
 }
 
 export const MIN_QUOTE_CHARS = 15;

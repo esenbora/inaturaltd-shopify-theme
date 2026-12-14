@@ -197,25 +197,28 @@ const COSMOS = /\bcosmos(?:\s+(natural|organic))?\b/i;
 // "It is also COSMOS Natural certified." The product rules read the previous sentence's products.
 const REFERS_BACK =
   /^\s*(?:it|its|this|that|they|these|both|the (?:cream|gel|gel cream|balm|oil|soap|stick|spray|deodorant|roll-on|lotion|shampoo|wash|formula|product|set))\b|\b(?:it|its|they|them)\b/i;
-// A sentence that brings in a product the catalogue cannot name ("Our nappy cream sits
-// beside it", "Pair it with a barrier balm") or speaks for several products ("all of
-// them", "the whole range") is about something else, so the chain ends there.
-const OTHER_SUBJECT = new RegExp(
-  [
-    String.raw`\b(?:all|every|each|most|many|several|some)\s+(?:of\s+)?(?:them|these|those|our|the|its|incia|products?)\b`,
-    String.raw`\b(?:whole|entire|full|incia|our)\s+(?:product\s+)?(?:range|line|collection)\b`,
-    String.raw`\b(?:another|other|others|sister|companion)\b`,
-    String.raw`\b(?:our|your|their)\s+(?:(?!of\b)[\w-]+\s+){0,2}(?:creams?|balms?|gels?|soaps?|shampoos?|lotions?|wash(?:es)?|deodorants?|roll-ons?|sprays?|sunscreens?|toothpastes?|serums?|masks?|sticks?|oils?|products?)\b`,
-    // "a product" alone is how a sentence describes the one it carries ("certified as a product").
-    String.raw`\b(?:a|an)\s+(?:(?!of\b)[\w-]+\s+){0,2}(?:creams?|balms?|gels?|soaps?|shampoos?|lotions?|wash(?:es)?|deodorants?|roll-ons?|sprays?|sunscreens?|toothpastes?|serums?|masks?|sticks?|oils?)\b`,
-  ].join("|"),
+// A singular product phrase ("our nappy cream", "a barrier balm", "the whole range") is a
+// rival for what "it" means, so a sentence that has one ends the chain. Plurals ("other
+// deodorants") cannot be "it", and "like a balm" / "as a product" describe the product
+// the chain already carries.
+const RIVAL_ANTECEDENT =
+  /(?<!\b(?:like|as|is|was|into)\s)\b(?:our|your|their|the|a|an|another|each|every|this|that)\s+(?:(?!of\b)[\w-]+\s+){0,2}(?:cream|balm|gel|soap|shampoo|lotion|wash|deodorant|roll-on|spray|sunscreen|toothpaste|serum|mask|stick|oil|product|range|line|collection|set|bundle|kit)\b/i;
+// "The cream ..." at the start of a sentence refers back; "It is a light gel cream." describes.
+const OWN_REFERENCE = /^\W*(?:(?:the|this|that)\s+(?:gel cream|cream|gel|balm|oil|soap|stick|spray|deodorant|roll-on|lotion|shampoo|wash|formula|product|set)\b|it(?:\s+is|['’]s)\s+an?\s+)/i;
+// The one shape in which "It" (or "The cream") may carry a certificate over from the
+// sentence before: "It is also COSMOS Natural certified (ETKO) as a product." Anything
+// more ("It and the nappy cream are both ...", "... as is the balm", "... like the whole
+// range") can tie the certificate to something else, so that sentence names its product.
+const BORROWED_CERTIFICATE = new RegExp(
+  String.raw`^\W*(?:it(?:['’]s|\s+is|\s+has\s+been|\s+was)|(?:the|this)\s+(?:gel cream|cream|gel|balm|oil|soap|stick|spray|deodorant|roll-on|lotion|shampoo|wash|formula|product)\s+(?:is|has\s+been|was))` +
+    String.raw`(?:\s+(?:also|now|fully|officially|proudly))*\s+` +
+    String.raw`(?:(?:cosmos\s+(?:natural|organic)|organic)\s+)?certified` +
+    String.raw`(?:\s+(?:cosmos\s+(?:natural|organic)|organic)|\s+to\s+the\s+cosmos\s+(?:natural|organic)\s+standard)?` +
+    String.raw`(?:\s+by\s+etko|\s*\(\s*etko\s*\))?(?:\s+as\s+a\s+product)?(?:\s+too|\s+as\s+well)?\s*[.!]?\s*$`,
   "i",
 );
-// "It is a light gel cream." describes the product the chain carries, not a new one.
-const DESCRIBES_ITSELF = /^\W*it(?:\s+is|['’]s)\s+an?\s+/i;
-// A certificate is the one claim a borrowed subject can make pass, so only a sentence
-// whose subject is "It" borrows it there: "It is also COSMOS Natural certified."
-const PRONOUN_SUBJECT = /^\W*it(?:['’]s)?\b/i;
+// "The nappy cream is too." carries the certificate of the sentence before it.
+const ELLIPSIS = /\b(?:is|are)\s+(?:too|also|as\s+well)\s*[.!]?\s*$|^\W*(?:and\s+)?so\s+(?:is|are)\b|^\W*(?:the\s+)?same\s+(?:goes|applies)\b|^\W*likewise\b/i;
 const COSMOS_DEFINITION = /^\s*(?:the )?cosmos (?:natural|organic)(?: certification| standard| signature| label)? (?:means|shows|indicates|confirms|requires|adds|goes)\b/i;
 const VEGAN = /\bvegan\b/i;
 const NOT_VEGAN = /\b(?:not|never|isn'?t|aren'?t)\b[^.!?]{0,20}\bvegan\b/i;
@@ -232,36 +235,56 @@ function names(entries: CatalogueEntry[]): string {
 
 /**
  * True when a sentence that names no product is still about the one before it: it
- * refers back ("It is ...", "INCIA developed it ...") and brings in no other product.
+ * refers back ("It is ...", "INCIA developed it ...") and offers no rival for "it".
  * A chain of such sentences keeps the product named at its start.
  */
 function borrowsSubject(s: string): boolean {
-  return REFERS_BACK.test(s) && !OTHER_SUBJECT.test(s.replace(DESCRIBES_ITSELF, ""));
+  return REFERS_BACK.test(s) && !RIVAL_ANTECEDENT.test(s.replace(OWN_REFERENCE, ""));
+}
+
+/** The sentence with the catalogue names it carries taken out, to look for other products. */
+function withoutNames(s: string, own: CatalogueEntry[]): string {
+  return own.reduce((t, e) => t.replace(new RegExp(e.pattern.source, e.pattern.flags.replace("g", "") + "g"), " "), s);
+}
+
+interface Subject {
+  /** Products the vegan and banned-word rules read, borrowed along a pronoun chain. */
+  named: CatalogueEntry[];
+  /** Products the organic and COSMOS rules may accept. */
+  certified: CatalogueEntry[];
+  /** The sentence also brings in a product the catalogue cannot name. */
+  rival: boolean;
+  /** The certificate an elliptical sentence ("The balm is too.") carries over. */
+  carried: string | null;
 }
 
 /**
  * Product-aware certificate, vegan and per-product wording (Ferhat, 13 Dec 2026).
- * `named` is the sentence's subject, borrowed along a pronoun chain, so a pronoun
- * cannot hide a wrong vegan or banned-word claim. `certified` is the subject the
- * organic and COSMOS rules may accept: borrowed only by a sentence that opens with
- * "It", so a borrowed product never vouches for something else.
+ * The vegan and banned-word rules read the product a pronoun chain carries, so a
+ * pronoun cannot hide a wrong claim. A certificate is the one claim a borrowed
+ * product could make pass, so it only crosses a sentence in the BORROWED_CERTIFICATE
+ * shape, and never sits beside a product the catalogue cannot name.
  */
-function productRules(s: string, named: CatalogueEntry[], certified: CatalogueEntry[], out: Failure[]): void {
+function productRules(s: string, { named, certified, rival, carried }: Subject, out: Failure[]): void {
   const products = certified.filter((e) => e.set !== true);
   const sets = certified.filter((e) => e.set === true);
-  const definition = certified.length === 0 && COSMOS_DEFINITION.test(s);
+  const claim = carried === null ? s : `${s} (${carried})`;
+  const definition = certified.length === 0 && COSMOS_DEFINITION.test(claim);
+  const mixed = rival && products.length > 0;
 
   // "Organic" only about the two COSMOS Organic products, and only when the sentence names them.
-  const org = ORGANIC.exec(s);
-  if (org && !definition && (products.length === 0 || products.some((e) => e.cosmos !== "organic") || sets.length > 0)) {
-    out.push(fail("claim:certified-organic", s, `"${org[0]}": only the Natural Deodorant for Sensitive Skin and the Natural Foaming Hand Soap for Kids are COSMOS Organic; name the product in the same sentence`));
+  const org = ORGANIC.exec(claim);
+  if (org && !definition && (products.length === 0 || products.some((e) => e.cosmos !== "organic") || sets.length > 0 || mixed)) {
+    out.push(fail("claim:certified-organic", s, `"${org[0]}": only the Natural Deodorant for Sensitive Skin and the Natural Foaming Hand Soap for Kids are COSMOS Organic; name the product in the same sentence, with no other product in it`));
   }
 
-  const cos = COSMOS.exec(s);
+  const cos = COSMOS.exec(claim);
   if (cos) {
     const level = cos[1]?.toLowerCase() as "natural" | "organic" | undefined;
     const wrong = products.filter((e) => e.cosmos === null || (level !== undefined && e.cosmos !== level));
-    if (wrong.length > 0 || sets.length > 0) {
+    if (mixed && wrong.length === 0 && sets.length === 0) {
+      out.push(fail("claim:cosmos-unlisted-product", s, `"${cos[0]}" in a sentence that also brings in another product: give the certified product its own sentence`));
+    } else if (wrong.length > 0 || sets.length > 0) {
       out.push(fail("claim:cosmos-unlisted-product", s, `"${cos[0]}" next to ${names([...wrong, ...sets])}: only the products in the certificate list may be tied to COSMOS by name; for the rest say "Many INCIA products are COSMOS certified by ETKO."`));
     } else if (level !== undefined && products.length === 0 && !definition) {
       out.push(fail("claim:cosmos-unlisted-product", s, `"${cos[0]}" without a named product: name the certified product, or use the general line "Many INCIA products are COSMOS certified by ETKO."`));
@@ -321,6 +344,7 @@ export function checkRules(body: string): Failure[] {
   applyRules(sentences, BANNED_CLAIMS, out);
 
   let subject: CatalogueEntry[] = [];
+  let lastCertificate: string | null = null;
   for (const s of sentences) {
     // Medical: condition + cure verb in the same sentence.
     const cond = CONDITION.exec(s);
@@ -338,7 +362,19 @@ export function checkRules(body: string): Failure[] {
 
     const own = namedEntries(s);
     subject = own.length > 0 ? own : borrowsSubject(s) ? subject : [];
-    productRules(s, subject, own.length > 0 || PRONOUN_SUBJECT.test(s) ? subject : [], out);
+    const certifies = ORGANIC.test(s) || COSMOS.test(s);
+    const carried = !certifies && ELLIPSIS.test(s) ? lastCertificate : null;
+    productRules(
+      s,
+      {
+        named: subject,
+        certified: own.length > 0 || carried !== null ? own : BORROWED_CERTIFICATE.test(s) ? subject : [],
+        rival: RIVAL_ANTECEDENT.test(withoutNames(s, own).replace(OWN_REFERENCE, "")),
+        carried,
+      },
+      out,
+    );
+    lastCertificate = certifies ? (COSMOS.exec(s)?.[0] ?? ORGANIC.exec(s)?.[0] ?? null) : null;
 
     const fl = FLUORIDE_FREE.exec(s);
     const better = BETTER.exec(s);
