@@ -19,7 +19,26 @@ const POST = {
 describe("parseCoverage", () => {
   test("a handle on the blog is covered, whatever its case", () => {
     const got = parseCoverage({ covered_by: "Baby-Eczema-And-Gut-Health-Gentle-Support-From-Inside", reason: "same topic" }, ARTICLES);
-    assert.deepEqual(got, { coveredBy: "baby-eczema-and-gut-health-gentle-support-from-inside", reason: "same topic" });
+    assert.deepEqual(got, { coveredBy: "baby-eczema-and-gut-health-gentle-support-from-inside", reason: "same topic", seeds: [] });
+  });
+
+  test("search seeds are kept lowercased, once each, at most three, brand-rule-clean", () => {
+    const got = parseCoverage(
+      {
+        covered_by: null,
+        search_seeds: ["  Baby Eczema Cream ", "baby eczema cream", 42, "", "best eczema cream", "organic baby cream", "eczema in babies", "dry skin baby", "itchy skin baby"],
+      },
+      ARTICLES,
+    );
+    assert.deepEqual(got.seeds, ["baby eczema cream", "eczema in babies", "dry skin baby"]);
+  });
+
+  test("missing or malformed search seeds mean none, whatever the coverage", () => {
+    for (const search_seeds of [undefined, null, "baby eczema", { a: 1 }]) {
+      assert.deepEqual(parseCoverage({ covered_by: null, search_seeds }, ARTICLES).seeds, [], JSON.stringify(search_seeds));
+    }
+    // A covered post keeps its seeds too; run.ts never spends them on a skipped post.
+    assert.deepEqual(parseCoverage({ covered_by: "baby-bath-time-routine-uk", search_seeds: ["baby bath"] }, ARTICLES).seeds, ["baby bath"]);
   });
 
   test("a path or URL is read by its last segment", () => {
@@ -56,6 +75,8 @@ describe("sourceCoverage", () => {
     assert.match(user, /Eczeem bij kindjes/);
     assert.match(user, /Eczeem begint vaak/);
     assert.match(user, /baby-bath-time-routine-uk: Baby bath time routine/);
+    const system = seen.find((m) => m.role === "system")?.content ?? "";
+    assert.match(system, /"search_seeds"/);
   });
 
   test("an empty blog costs no model call", async () => {
@@ -64,6 +85,6 @@ describe("sourceCoverage", () => {
         throw new Error("should not be called");
       },
     };
-    assert.equal((await sourceCoverage(llm, POST, [])).coveredBy, null);
+    assert.deepEqual(await sourceCoverage(llm, POST, []), { coveredBy: null, reason: "the blog has no articles yet", seeds: [] });
   });
 });

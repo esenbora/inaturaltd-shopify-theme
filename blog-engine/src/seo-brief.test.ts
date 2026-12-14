@@ -8,8 +8,11 @@ import {
   parseOverview,
   parseSerp,
   parseSuggestions,
+  searchBlock,
+  searchData,
   seoBrief,
   usableKeyword,
+  type SeoBrief,
 } from "./seo-brief.js";
 
 const realFetch = globalThis.fetch;
@@ -67,6 +70,7 @@ const SERP = {
     },
     { type: "organic", title: "", domain: "empty.example" },
     { type: "organic", title: "Oils for babies", domain: "example.co.uk" },
+    { type: "organic", title: "Baby oil, redirected", domain: "google.com" },
   ],
 };
 
@@ -92,6 +96,8 @@ describe("seo brief parsing", () => {
     assert.deepEqual(ranking, [
       { title: "Baby oil guide", domain: "nhs.uk" },
       { title: "Oils for babies", domain: "example.co.uk" },
+      // DataForSEO's google.com/goto redirect names no site, so no domain is shown.
+      { title: "Baby oil, redirected", domain: "" },
     ]);
   });
 
@@ -223,5 +229,66 @@ describe("credentials and brief text", () => {
     assert.match(text, /- baby oil for massage: 720\/month\n/);
     assert.match(text, /- Is baby oil good for newborns\?/);
     assert.match(text, /- none$/);
+    const ranked = briefText({
+      seed: { keyword: "baby oil", volume: 0, difficulty: null, intent: null },
+      related: [],
+      questions: [],
+      ranking: [{ title: "Baby oil guide", domain: "nhs.uk" }, { title: "Baby oil, redirected", domain: "" }],
+      cost: 0,
+    });
+    assert.match(ranked, /- Baby oil guide \(nhs\.uk\)\n- Baby oil, redirected$/);
+  });
+});
+
+describe("search data for the daily writer", () => {
+  const BRIEF: SeoBrief = {
+    seed: { keyword: "stretch marks pregnancy", volume: 2400, difficulty: 30, intent: "informational" },
+    related: [{ keyword: "stretch mark cream", volume: 1900, difficulty: 25, intent: "commercial" }],
+    questions: ["Is it safe to use stretch mark cream when pregnant?"],
+    ranking: [{ title: "Stretch marks in pregnancy", domain: "nhs.uk" }],
+    cost: 0.0312,
+  };
+
+  test("the block names the primary keyword, the data and what the writer may not take from it", () => {
+    const block = searchBlock(BRIEF);
+    assert.match(block, /^SEARCH DATA \(DataForSEO, Google UK\)/);
+    assert.match(block, /Primary keyword: "stretch marks pregnancy"/);
+    assert.match(block, /stretch mark cream: 1900\/month/);
+    assert.match(block, /Is it safe to use stretch mark cream/);
+    assert.match(block, /nhs\.uk/);
+    assert.match(block, /"safe" becomes "suitable"/);
+    assert.match(block, /natural English/);
+    assert.match(block, /never take a fact, number or claim from it/);
+  });
+
+  test("a brief comes back with the usable seeds only", async () => {
+    let asked: readonly string[] = [];
+    const got = await searchData(creds, ["best baby oil", "baby oil", "organic baby oil"], async (_c, seeds) => {
+      asked = seeds;
+      return BRIEF;
+    });
+    assert.deepEqual(asked, ["baby oil"]);
+    assert.equal(got.brief, BRIEF);
+  });
+
+  test("no usable seed costs no call", async () => {
+    for (const seeds of [[], ["best baby oil", "organic baby wash"]]) {
+      const got = await searchData(creds, seeds, async () => {
+        throw new Error("should not be called");
+      });
+      assert.deepEqual(got, { brief: null, reason: "no usable seed keyword" }, JSON.stringify(seeds));
+    }
+  });
+
+  test("a DataForSEO failure is a reason, never a throw, and never shows the credentials", async () => {
+    globalThis.fetch = (async () => new Response("Payment Required", { status: 402 })) as typeof fetch;
+    const got = await searchData(creds, ["baby oil"]);
+    assert.equal(got.brief, null);
+    assert.match(got.reason ?? "", /DataForSEO 402/);
+    assert.ok(!(got.reason ?? "").includes(creds.password) && !(got.reason ?? "").includes(creds.login));
+    const thrown = await searchData(creds, ["baby oil"], async () => {
+      throw "socket hang up";
+    });
+    assert.deepEqual(thrown, { brief: null, reason: "socket hang up" });
   });
 });

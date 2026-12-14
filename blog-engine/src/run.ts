@@ -15,6 +15,7 @@ import {
 } from "./scraper.js";
 import { ShopifyAdapter, type ArticleSummary } from "./shopify-adapter.js";
 import { resolveShopifyToken } from "./shopify-token.js";
+import { dataForSeoCredentials, searchBlock, searchData, type SeoBrief } from "./seo-brief.js";
 import { planDemandTopics, storeLinkBrief } from "./store-context.js";
 import {
   buildDemandBrief,
@@ -158,12 +159,20 @@ async function main(): Promise<void> {
     maxRetries: 2,
   });
   const content = new ContentGenerator({ llm, permanentPrompt: PERMANENT_SYSTEM_PROMPT, minWords });
+  // Search data costs DataForSEO cents, no OpenRouter credit. Without the
+  // credentials the run goes on as before, with briefs from the source alone.
+  const seoCreds = dataForSeoCredentials();
+  if (!seoCreds) console.info("[blog-engine] DataForSEO not configured; articles are written without search data");
+  let seoCost = 0;
 
   for (const item of queue) {
     if (attempted >= batch) break;
     attempted += 1;
     llm.takeUsage();
     try {
+      // A demand topic's keyword already comes from Search Console; a source
+      // post's candidates come from the coverage check below.
+      let seeds: string[] = item.kind === "topic" ? [item.topic.keyword] : [];
       if (item.kind === "source" && knownArticles) {
         if (coverageChecks >= maxCoverageChecks) {
           console.info(`[blog-engine] Coverage check limit (${maxCoverageChecks}) reached; "${itemLabel(item)}" waits for next run`);
@@ -183,7 +192,24 @@ async function main(): Promise<void> {
           attempted -= 1;
           continue;
         }
-        console.info(`[blog-engine] Coverage: "${itemLabel(item)}" is new (${coverage.reason}; ${tokens})`);
+        seeds = coverage.seeds;
+        console.info(
+          `[blog-engine] Coverage: "${itemLabel(item)}" is new (${coverage.reason}; seeds: ${seeds.join(", ") || "none"}; ${tokens})`
+        );
+      }
+      let seo: SeoBrief | null = null;
+      if (seoCreds) {
+        const search = await searchData(seoCreds, seeds);
+        if (search.brief) {
+          seo = search.brief;
+          seoCost += seo.cost;
+          console.info(
+            `[blog-engine] DataForSEO: primary keyword "${seo.seed.keyword}" (${seo.seed.volume}/month), ` +
+              `${seo.related.length} related, ${seo.questions.length} questions, $${seo.cost}`
+          );
+        } else {
+          console.warn(`[blog-engine] DataForSEO skipped for "${itemLabel(item)}": ${search.reason}; writing without search data`);
+        }
       }
       console.info(`[blog-engine] Generating UK article for "${itemLabel(item)}"`);
       // The cover comes from the featured product's own gallery (no AI images,
@@ -192,7 +218,7 @@ async function main(): Promise<void> {
       const storage = new ShopifyAdapter(
         adapterConfig(useSourceCover && item.kind === "source" ? item.post.cover_image_url : null)
       );
-      const { post, brief } = await draftInput(item, storage, linkBrief);
+      const { post, brief } = await draftInput(item, storage, linkBrief, seo);
 
       // Up to four model calls per post: write, list claims, and once more each
       // if the first draft fails the gate.
@@ -257,6 +283,7 @@ async function main(): Promise<void> {
     }
   }
 
+  if (seoCost > 0) console.info(`[blog-engine] DataForSEO cost this run: $${Math.round(seoCost * 10_000) / 10_000}`);
   if (failures > 0) {
     process.exitCode = 1;
   }
@@ -277,13 +304,20 @@ function itemLabel(item: QueueItem): string {
 async function draftInput(
   item: QueueItem,
   storage: ShopifyAdapter,
-  linkBrief: string
+  linkBrief: string,
+  seo: SeoBrief | null
 ): Promise<{ post: ScrapedPost; brief: string }> {
-  const withLinks = (brief: string): string =>
-    linkBrief ? `${brief}\n\nSTORE LINKS (from the live store, not part of the source):\n${linkBrief}` : brief;
-  if (item.kind === "source") return { post: item.post, brief: withLinks(buildTopicOverride(item.post)) };
+  const extras = (brief: string): string =>
+    [
+      brief,
+      linkBrief ? `STORE LINKS (from the live store, not part of the source):\n${linkBrief}` : null,
+      seo ? searchBlock(seo) : null,
+    ]
+      .filter((part): part is string => part !== null)
+      .join("\n\n");
+  if (item.kind === "source") return { post: item.post, brief: extras(buildTopicOverride(item.post)) };
   const post = demandPost(item.topic, await storage.fetchProductsByHandle(item.topic.products));
-  return { post, brief: withLinks(buildDemandBrief(item.topic, post)) };
+  return { post, brief: extras(buildDemandBrief(item.topic, post)) };
 }
 
 function readEnv(name: string): string | undefined {

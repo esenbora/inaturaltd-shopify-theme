@@ -185,10 +185,19 @@ export function parseSerp(result: unknown[]): Pick<SeoBrief, "questions" | "rank
       }
     } else if (item.type === "organic" && ranking.length < RANKING_KEPT) {
       const title = str(item.title);
-      if (title) ranking.push({ title, domain: str(item.domain) });
+      if (title) ranking.push({ title, domain: siteDomain(str(item.domain)) });
     }
   }
   return { questions, ranking };
+}
+
+/**
+ * Since December 2026 DataForSEO often gives Google's own redirect
+ * ("google.com/goto?url=...") as an organic result's address, so the domain
+ * reads google.com for every result. That says nothing about who ranks.
+ */
+function siteDomain(domain: string): string {
+  return /^(?:www\.)?google\.[a-z.]+$/i.test(domain) ? "" : domain;
 }
 
 /** The brief as the writer reads it. */
@@ -202,7 +211,41 @@ export function briefText(brief: SeoBrief): string {
     "People also ask (Google UK):",
     ...(brief.questions.length ? brief.questions.map((q) => `- ${q}`) : ["- none shown"]),
     "Ranking now (titles only, for the angle; never copy them):",
-    ...(brief.ranking.length ? brief.ranking.map((r) => `- ${r.title} (${r.domain})`) : ["- none"]),
+    ...(brief.ranking.length ? brief.ranking.map((r) => `- ${r.title}${r.domain ? ` (${r.domain})` : ""}`) : ["- none"]),
+  ].join("\n");
+}
+
+/** A brief, or the reason there is none. */
+export type SearchData = { brief: SeoBrief; reason?: never } | { brief: null; reason: string };
+
+/**
+ * Never throws: a DataForSEO outage or an empty account costs the article its
+ * search data, not the run. Seeds the brand rules refuse are dropped first.
+ */
+export async function searchData(
+  creds: Credentials,
+  seeds: readonly string[],
+  fetchBrief: (creds: Credentials, seeds: readonly string[]) => Promise<SeoBrief> = seoBrief,
+): Promise<SearchData> {
+  const usable = seeds.filter(usableKeyword);
+  if (usable.length === 0) return { brief: null, reason: "no usable seed keyword" };
+  try {
+    return { brief: await fetchBrief(creds, usable) };
+  } catch (error) {
+    return { brief: null, reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** The search data and what the writer does with it, appended to a writer brief. */
+export function searchBlock(brief: SeoBrief): string {
+  return [
+    "SEARCH DATA (DataForSEO, Google UK)",
+    briefText(brief),
+    "",
+    `Primary keyword: "${brief.seed.keyword}". Use it, or a close natural variant, near the start of the title, in the meta title, in the meta description, in the first paragraph and in one H2. Use a few of the related searches where they fit the text naturally; never force one in.`,
+    'Build the FAQ questions from "People also ask" where the article can answer them from its source. Reword a question that uses a word the rules ban (for example "safe" becomes "suitable"), and skip one that names another brand.',
+    'Write every search phrase as natural English. Google matches a phrase whatever its word order and small words, so "stretch marks pregnancy" goes into the text as "stretch marks in pregnancy" or "pregnancy stretch marks". Never write an ungrammatical string to match a search.',
+    "The search data steers wording and questions only. It is not a source: never take a fact, number or claim from it.",
   ].join("\n");
 }
 
