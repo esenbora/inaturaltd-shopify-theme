@@ -7,6 +7,7 @@ import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runGate, type GateResult } from "./cli.js";
 import { backgroundOnly, checkClaims, linkDescriptionOnly, parseClaims } from "./quotes.js";
+import { checkRules } from "./rules.js";
 
 // Compiled tests live in dist/gate; fixtures stay in src/gate/fixtures.
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -377,6 +378,83 @@ describe("rules", () => {
       assert.ok(!r.includes("claim:cosmos-unlisted-product") && !r.includes("claim:certified-organic"), `${text} -> ${r.join()}`);
     }
   });
+
+  test("a comparison, a plural or a carried certificate never lends one product's certificate to another", () => {
+    // Third review findings, 14 Dec. Every one of these must fail a certificate or banned-word rule.
+    const certificateRules = (text: string): string[] =>
+      checkRules(text).map((f) => f.rule).filter((r) => /claim:certified|claim:cosmos|product:banned/.test(r));
+    for (const text of [
+      // H1
+      "The deodorant for sensitive skin is certified organic, as is the nappy cream.",
+      "The deodorant for sensitive skin is certified organic and so is the nappy cream.",
+      "The deodorant for sensitive skin is certified organic, like the nappy cream.",
+      "Like the nappy cream, the deodorant for sensitive skin is certified organic.",
+      "The deodorant for sensitive skin, like our nappy cream, is certified organic.",
+      "The foaming hand soap is certified organic, like the whole range.",
+      "The nipple cream is COSMOS Natural certified, as was the old nappy cream.",
+      // H2
+      "The deodorant for sensitive skin and our baby wipes are certified organic.",
+      "The deodorant for sensitive skin and our nappy creams are certified organic.",
+      "The foaming hand soap and the bubble bath are COSMOS Organic certified.",
+      "The nipple cream and our body butter are COSMOS Natural certified.",
+      "The deodorant for sensitive skin is certified organic, like all our products.",
+      "The deodorant for sensitive skin is certified organic, and so is everything else we stock.",
+      "The deodorant for sensitive skin comes in our gift box, which is certified organic.",
+      "The baby sunscreen, like every INCIA sunscreen, is COSMOS Natural certified.",
+      "Nappy cream and the deodorant for sensitive skin are certified organic.",
+      // H3
+      "Our nappy cream works well alongside the deodorant for sensitive skin. It is certified organic.",
+      "Many parents pair the foaming hand soap with a bubble bath. It is COSMOS Organic certified.",
+      "We stock a nappy cream next to the nipple cream. It is COSMOS Natural certified.",
+      "Nappy cream vs the deodorant for sensitive skin\nIt is certified organic.",
+      // M1
+      "The nipple cream is COSMOS Natural certified. The nappy cream is, too.",
+      "The nipple cream is COSMOS Natural certified. The same is true of our nappy cream.",
+      "The nipple cream is COSMOS Natural certified. Our nappy cream is no exception.",
+      "The nipple cream is COSMOS Natural certified. Our nappy cream has the same certificate.",
+      "The nipple cream is COSMOS Natural certified. As is the nappy cream.",
+      "The nipple cream is COSMOS Natural certified. So does the nappy cream.",
+      "The nipple cream is COSMOS Natural certified. The nappy cream too.",
+      "The nipple cream is COSMOS Natural certified. Ditto the nappy cream.",
+      "The nipple cream is COSMOS Natural certified. The nappy cream? Same goes.",
+      // M2
+      "The deodorant for sensitive skin is certified organic. So is the foaming hand soap. The nappy cream is too.",
+      "The nipple cream is COSMOS Natural certified.\nNappy cream\nIt is too.",
+      // L1
+      "Who says the kids shampoo is not tear-free? It is.",
+      "Nobody could say the kids shampoo is not tear-free.",
+      "The kids shampoo isn't tear-free in name only.",
+      "The kids shampoo is tearfree.",
+      "The kids shampoo is tear‑free.",
+      "The kids shampoo is tear-free.",
+      "The deodorant for sensitive skin is certified organic, as is a nappy cream we stock.",
+      "The deodorant for sensitive skin is certified organic, and our baby wipes are too.",
+      "If you like the nipple cream, try a nappy cream as well. It is COSMOS Natural certified.",
+    ]) {
+      assert.ok(certificateRules(text).length > 0, text);
+    }
+    // And these describe the certified product itself, so they pass.
+    for (const text of [
+      "The INCIA Natural Deodorant for Sensitive Skin stick is COSMOS Organic certified.",
+      "Unlike a spray, the deodorant for sensitive skin goes on smoothly. It is certified organic.",
+      "The deodorant for sensitive skin is gentle. Unlike a spray, it goes on smoothly. It is certified organic.",
+      "The nipple cream is gentle. It is lanolin-free, and the cream absorbs quickly. It is COSMOS Natural certified.",
+      "The deodorant for sensitive skin is COSMOS Organic certified and kind to skin that reacts to a regular deodorant.",
+      "The nipple cream is COSMOS Natural certified and sits under your usual body lotion.",
+      "The nipple cream is COSMOS Natural certified (ETKO) as a product.",
+      "The nipple cream is COSMOS Natural certified. It is lanolin-free too.",
+      "The kids shampoo is not tear-free, so keep it away from your baby's eyes.",
+      "The kids shampoo isn't tear-free.",
+      "The kids shampoo is a gel shampoo. It also works as a body wash. It is not tear-free, so keep it away from your baby's eyes.",
+      "The nipple cream contains almond oil and shea butter. It is COSMOS Natural certified.",
+      "The baby sunscreen is COSMOS Natural certified, made with plant oils.",
+      "The baby sunscreen is gentle. It is the sunscreen we reach for first. It is COSMOS Natural certified.",
+      "The nipple cream comes in a gift box. It is COSMOS Natural certified.",
+      "Many INCIA products are COSMOS certified by ETKO, and the Baby & Kids Shampoo is COSMOS Natural certified (ETKO).",
+    ]) {
+      assert.deepEqual(certificateRules(text), [], text);
+    }
+  });
 });
 
 describe("numbers", () => {
@@ -512,6 +590,20 @@ describe("background claims without a quote", () => {
     ]) {
       assert.equal(linkDescriptionOnly(claim), false, claim);
       assert.equal(run(claim, false).failures[0]?.rule, "quotes:empty-quote", claim);
+    }
+  });
+
+  test("a link description with a second clause about its topic is a claim", () => {
+    for (const claim of [
+      "Our guide to bathing covers water temperature, and explains bathing daily dries newborn skin.",
+      "Our guide goes into coconut oil, the gentlest fix.",
+      "Our article explains the basics: fragrance bothers newborn skin.",
+      "Our guide goes through fragrance as a common irritant.",
+    ]) {
+      assert.equal(linkDescriptionOnly(claim), false, claim);
+    }
+    for (const claim of ["Our guide to bath time covers water temperature.", "Our guide explains how to keep the routine simple."]) {
+      assert.equal(linkDescriptionOnly(claim), true, claim);
     }
   });
 

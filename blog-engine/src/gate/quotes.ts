@@ -21,6 +21,10 @@ export interface Claim {
 const LINK_DESCRIPTION =
   /^\s*our\s+(?:guide|article|post|blog post)\b[^.!?]*?\s(?:(explains)|covers|walks you through|goes through|goes into|looks at|has more on|has more detail on)\s+(.+)$/i;
 const OPEN_QUESTION = /^(?:how\s+(?:to|often|long|much)\b|what\s+to\s+(?:look\s+for|expect)\b|the\s+basics\b|step\s+by\s+step\b)/i;
+// A second clause after the topic says something about it: "covers bathing, and explains
+// daily baths dry the skin", "goes into coconut oil, the gentlest fix", "the basics: ...".
+const LINK_SECOND_CLAUSE =
+  /[:;]|,\s*(?:the|a|an|which|and\s+(?:explains|says|shows|argues|finds|notes|warns))\b|\bexplains\s+(?!how\s+(?:to|often|long|much)\b|what\s+to\s+(?:look\s+for|expect)\b|the\s+basics\b|step\s+by\s+step\b)/i;
 // Wording that turns a link description into a claim about its topic.
 const LINK_CLAIM =
   /\b(?:that|must|should|needs?|avoid\w*|skip\w*|never|always|why|which|says?|said|proves?|recommends?|works?|best|worst)\b|\bhow\s+(?!to\b|often\b|long\b|much\b)/i;
@@ -33,7 +37,7 @@ const PREGNANCY = /\b(?:pregnan\w*|breastfe\w*)\b/i;
 // Harm and effect claims ("parabens are linked to cancer", "oatmeal relieves itching")
 // need a source even when they name no condition.
 const HEALTH_EFFECT =
-  /\b(?:cancer\w*|carcinogen\w*|toxi\w*|harm\w*|danger\w*|hazard\w*|poison\w*|irritat\w*|itch\w*|burn\w*|sting\w*|rash\w*|inflam\w*|absorb\w*|chemicals?|hormon\w*|oestrogen\w*|estrogen\w*|endocrine|disrupt\w*|mimic\w*|upset\w*|linked|caus\w*|risk\w*|reliev\w*|relief|sooth\w*|calm(?:s|ing)|eas(?:e|es|ed|ing)|reduc\w*|repair\w*|protect\w*|damag\w*|blister\w*|strip\w*|clog\w*|suffocat\w*|flare\w*|react\w*|sensitis\w*|sensitiz\w*|trigger\w*|worsen\w*|aggravat\w*|weaken\w*|lungs?|dr(?:y|ies|ied|ying)\s+out|thin(?:s|ning)?\s+(?:the\s+)?skin)\b/i;
+  /\b(?:cancer\w*|carcinogen\w*|toxi\w*|harm\w*|danger\w*|hazard\w*|poison\w*|irrita(?:t\w*|nts?)|itch\w*|burn\w*|sting\w*|rash\w*|inflam\w*|absorb\w*|chemicals?|hormon\w*|oestrogen\w*|estrogen\w*|endocrine|disrupt\w*|mimic\w*|upset\w*|linked|caus\w*|risk\w*|reliev\w*|relief|sooth\w*|calm(?:s|ing)|eas(?:e|es|ed|ing)|reduc\w*|repair\w*|protect\w*|damag\w*|blister\w*|strip\w*|clog\w*|suffocat\w*|flare\w*|react\w*|sensitis\w*|sensitiz\w*|trigger\w*|worsen\w*|aggravat\w*|weaken\w*|lungs?|dr(?:y|ies|ied|ying)\s+out|thin(?:s|ning)?\s+(?:the\s+)?skin)\b/i;
 
 const unquotable = (claim: string): boolean =>
   NUMBERS.test(claim) ||
@@ -59,7 +63,7 @@ export function backgroundOnly(claim: string): boolean {
  */
 export function linkDescriptionOnly(claim: string): boolean {
   const m = LINK_DESCRIPTION.exec(claim);
-  if (!m || LINK_CLAIM.test(claim) || unquotable(claim)) return false;
+  if (!m || LINK_CLAIM.test(claim) || LINK_SECOND_CLAUSE.test(m[2] ?? "") || unquotable(claim)) return false;
   return m[1] === undefined || OPEN_QUESTION.test(m[2] ?? "");
 }
 

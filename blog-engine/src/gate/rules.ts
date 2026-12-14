@@ -217,8 +217,50 @@ const BORROWED_CERTIFICATE = new RegExp(
     String.raw`(?:\s+by\s+etko|\s*\(\s*etko\s*\))?(?:\s+as\s+a\s+product)?(?:\s+too|\s+as\s+well)?\s*[.!]?\s*$`,
   "i",
 );
+// A certificate needs a stricter reading than RIVAL_ANTECEDENT (third review, 14 Dec).
+// Only "a"/"an" after "like", "as", "is", "into" or a comma describes the product ("like a
+// soft balm", ", a mineral sunscreen"); "like the nappy cream" and "as is our balm" bring
+// in a second product. "A regular deodorant" and "your usual lotion" are no product at all.
+const PRODUCT_NOUN = String.raw`(?:gel cream|cream|balm|gel|soap|shampoo|lotion|wash|deodorant|roll-on|spray|sunscreen|toothpaste|serum|mask|stick|oil|butter|bath(?!\s*time)|box|bar|wipe|cleanser|conditioner|mist|scrub|toner|moisturi[sz]er|powder|product|range(?!\s+of\b)|line(?!\s+of\b)|collection(?!\s+of\b)|set(?!\s+of\b)|bundle|kit)`;
+const GENERIC = String.raw`(?:regular|usual|normal|typical|conventional|ordinary|standard|everyday|shop-bought|supermarket|mainstream)`;
+const SECOND_PRODUCT = new RegExp(
+  String.raw`(?:\b(?:our|their|the|another|each|every|this|that)\s+|(?:(?<!\b(?:(?:un)?like|as|in|into)\s+|(?<!\b(?:as|so)\s+)\b(?:is|was)\s+|,\s*)\ban?|\byour)\s+(?!${GENERIC}\b))` +
+    String.raw`(?:(?!of\b)[\w'’-]+\s+){0,2}${PRODUCT_NOUN}(?![\w-])`,
+  "i",
+);
+// A second product with no determiner: "and nappy cream", "Nappy cream vs ...".
+const LINKED_PRODUCT = new RegExp(
+  String.raw`\b(?:and|or|vs\.?|versus|plus|alongside|with)\s+(?!(?:an?|the|our|your|their|this|that|another|each|every|its)\b)(?:[\w'’-]+\s+){0,2}?` +
+    String.raw`(?:cream|balm|gel|soap|shampoo|lotion|deodorant|roll-on|sunscreen|toothpaste|serum|wipe|cleanser|conditioner|moisturi[sz]er|bath(?!\s*time))(?![\w-])` +
+    String.raw`|(?<!\b(?:an?|like|as|than)\s+(?:[\w'’-]+\s+){0,2})\b(?:cream|balm|gel|soap|shampoo|lotion|deodorant|roll-on|sunscreen|toothpaste|serum|wipe|bath)\s+(?:and|or|vs\.?|versus|plus)\s`,
+  "i",
+);
+// Plurals and whole ranges cannot be "it", but next to a certificate they share it:
+// "and our baby wipes", "like all our products", "so is everything else we stock".
+const OTHER_PRODUCTS =
+  /\b(?:creams|balms|gels|soaps|shampoos|lotions|deodorants|roll-ons|sunscreens|serums|wipes|products|ranges|kits|bundles|boxes|bars|cleansers|moisturi[sz]ers|conditioners|toothpastes)\b|\b(?:the|our|your|their|these|those|other|many|some|all)\s+(?:[\w'’-]+\s+){0,2}?(?:oils|butters)\b|\beverything\s+(?:else|we|incia|in\s+(?:the|our)\s+(?:range|shop))\b|\banything\s+else\b|\ball\s+(?:of\s+)?(?:our|incia)\b|\bthe\s+(?:whole|entire|rest\s+of\s+the)\s+(?:incia\s+)?(?:range|line|collection|lot|catalogue|shop)\b/i;
+const CLAUSE_BREAK = /;|,\s*(?:and|but|while|whereas)\s+(?!(?:so|as|nor|neither)\b)/i;
+// "The cream" in a sentence about the Nipple Cream is that cream, not a second product.
+const BARE_REFERENCE =
+  /\b(?:the|this|that)\s+(gel cream|cream|gel|balm|oil|soap|stick|spray|deodorant|roll-on|lotion|shampoo|wash|sunscreen|toothpaste|serum|cleanser|formula|product)(?![\w-])(?!\s+(?:cream|balm|gel|soap|stick|spray|lotion|shampoo|wash|oil)\b)/gi;
+const BEFORE_COMPARISON = /\b(?:as|so|like|unlike|than|with|alongside|vs\.?|versus|plus|and|or)\s+(?:(?:is|are|was|does|do)\s+)?$/i;
 // "The nappy cream is too." carries the certificate of the sentence before it.
-const ELLIPSIS = /\b(?:is|are)\s+(?:too|also|as\s+well)\s*[.!]?\s*$|^\W*(?:and\s+)?so\s+(?:is|are)\b|^\W*(?:the\s+)?same\s+(?:goes|applies)\b|^\W*likewise\b/i;
+const ELLIPSIS = new RegExp(
+  [
+    String.raw`\b(?:is|are|was|were|does|do|has|have)\s*,?\s*(?:too|also|as\s+well)\s*[.!]?\s*$`,
+    String.raw`^\W*(?:and\s+)?(?:the|our|your|this|that|its)\s+(?:[\w'’-]+\s+){0,3}?${PRODUCT_NOUN}s?\s*,?\s*too\s*[.!]?\s*$`,
+    String.raw`^\W*(?:and\s+)?(?:so|as|nor|neither)\s+(?:is|are|was|were|does|do|has|have)\b`,
+    String.raw`^\W*(?:the\s+)?same\s+(?:goes|applies|is\s+true|holds)\b`,
+    String.raw`\bthe\s+same\s+(?:is\s+true|goes|applies|holds)\s+(?:of|for)\b`,
+    String.raw`\bis\s+no\s+exception\b`,
+    String.raw`\bsame\s+(?:certif\w*|cosmos|standard|label|signature|seal|stamp|badge)`,
+    String.raw`^\W*(?:likewise|ditto|similarly)\b`,
+    String.raw`\bditto\b`,
+  ].join("|"),
+  "i",
+);
+// A heading or a question passes the certificate before it on to the next sentence.
+const ENDS_STATEMENT = /[.!]["'’”)]*\s*$/;
 const COSMOS_DEFINITION = /^\s*(?:the )?cosmos (?:natural|organic)(?: certification| standard| signature| label)? (?:means|shows|indicates|confirms|requires|adds|goes)\b/i;
 const VEGAN = /\bvegan\b/i;
 const NOT_VEGAN = /\b(?:not|never|isn'?t|aren'?t)\b[^.!?]{0,20}\bvegan\b/i;
@@ -238,13 +280,54 @@ function names(entries: CatalogueEntry[]): string {
  * refers back ("It is ...", "INCIA developed it ...") and offers no rival for "it".
  * A chain of such sentences keeps the product named at its start.
  */
-function borrowsSubject(s: string): boolean {
-  return REFERS_BACK.test(s) && !RIVAL_ANTECEDENT.test(s.replace(OWN_REFERENCE, ""));
+function borrowsSubject(s: string, about: CatalogueEntry[]): boolean {
+  return REFERS_BACK.test(s) && !RIVAL_ANTECEDENT.test(withoutSelf(s, about));
+}
+
+/**
+ * The sentence without the words that point at the product it is about: a leading "The
+ * cream" / "It is a", and "the cream" when "cream" is in that product's name. "The
+ * product" and "the formula" stay when a comparison leads into them ("as is the product").
+ */
+function withoutSelf(s: string, about: CatalogueEntry[]): string {
+  return s.replace(OWN_REFERENCE, "").replace(BARE_REFERENCE, (m: string, noun: string, at: number, all: string) => {
+    const generic = noun.toLowerCase() === "formula" || noun.toLowerCase() === "product";
+    if (generic) return BEFORE_COMPARISON.test(all.slice(0, at)) ? m : " ";
+    return about.some((e) => new RegExp(String.raw`\b${noun}\b`, "i").test(e.name)) ? " " : m;
+  });
 }
 
 /** The sentence with the catalogue names it carries taken out, to look for other products. */
 function withoutNames(s: string, own: CatalogueEntry[]): string {
-  return own.reduce((t, e) => t.replace(new RegExp(e.pattern.source, e.pattern.flags.replace("g", "") + "g"), " "), s);
+  return own.reduce(
+    (t, e) =>
+      t.replace(
+        new RegExp(
+          String.raw`(?:\b(?:the|our|a|an|this|that|incia(?:['’]s)?|natural|kids['’]?|baby)\s+)*(?:${e.pattern.source})(?:\s+(?:gel|cream|stick|roll-on|bar|bottle|tube|jar|pump|formula|lotion|balm|spray|soap|\d+\s*(?:ml|g))\b)*`,
+          e.pattern.flags.replace("g", "") + "g",
+        ),
+        " ",
+      ),
+    s,
+  );
+}
+
+/** A second singular product, which competes with the certified one for "it". */
+function rivalFor(rest: string): boolean {
+  return SECOND_PRODUCT.test(rest) || LINKED_PRODUCT.test(rest);
+}
+
+/**
+ * Plurals and whole ranges beside the certified product. A clause that certifies them on its
+ * own, with no product named and no "it", is a separate statement: "Many INCIA products are
+ * COSMOS certified, and the shampoo is COSMOS Natural certified".
+ */
+function otherProducts(s: string, about: CatalogueEntry[]): boolean {
+  return s.split(CLAUSE_BREAK).some((clause) => {
+    const own = namedEntries(clause);
+    if (!OTHER_PRODUCTS.test(withoutSelf(withoutNames(clause, own), own.length > 0 ? own : about))) return false;
+    return own.length > 0 || REFERS_BACK.test(clause) || !(ORGANIC.test(clause) || COSMOS.test(clause));
+  });
 }
 
 interface Subject {
@@ -344,6 +427,7 @@ export function checkRules(body: string): Failure[] {
   applyRules(sentences, BANNED_CLAIMS, out);
 
   let subject: CatalogueEntry[] = [];
+  let certifiable: CatalogueEntry[] = [];
   let lastCertificate: string | null = null;
   for (const s of sentences) {
     // Medical: condition + cure verb in the same sentence.
@@ -361,20 +445,25 @@ export function checkRules(body: string): Failure[] {
     if (al) out.push(fail("claim:aluminium-free", s, `"${al[0]}": INCIA deodorants contain potassium alum (an aluminium compound); say "free from aluminium chlorohydrate"`));
 
     const own = namedEntries(s);
-    subject = own.length > 0 ? own : borrowsSubject(s) ? subject : [];
+    subject = own.length > 0 ? own : borrowsSubject(s, subject) ? subject : [];
+    // The certificate chain is stricter: any second singular product ends it.
+    const rest = withoutSelf(withoutNames(s, own), own.length > 0 ? own : certifiable);
+    certifiable = own.length > 0 ? (rivalFor(rest) ? [] : own) : REFERS_BACK.test(s) && !rivalFor(rest) ? certifiable : [];
     const certifies = ORGANIC.test(s) || COSMOS.test(s);
-    const carried = !certifies && ELLIPSIS.test(s) ? lastCertificate : null;
+    const carried: string | null = !certifies && ELLIPSIS.test(s) ? lastCertificate : null;
     productRules(
       s,
       {
         named: subject,
-        certified: own.length > 0 || carried !== null ? own : BORROWED_CERTIFICATE.test(s) ? subject : [],
-        rival: RIVAL_ANTECEDENT.test(withoutNames(s, own).replace(OWN_REFERENCE, "")),
+        certified: own.length > 0 ? own : carried !== null || BORROWED_CERTIFICATE.test(s) ? certifiable : [],
+        rival: rivalFor(rest) || otherProducts(s, own.length > 0 ? own : certifiable),
         carried,
       },
       out,
     );
-    lastCertificate = certifies ? (COSMOS.exec(s)?.[0] ?? ORGANIC.exec(s)?.[0] ?? null) : null;
+    lastCertificate = certifies
+      ? (COSMOS.exec(s)?.[0] ?? ORGANIC.exec(s)?.[0] ?? null)
+      : (carried ?? (ENDS_STATEMENT.test(s) ? null : lastCertificate));
 
     const fl = FLUORIDE_FREE.exec(s);
     const better = BETTER.exec(s);

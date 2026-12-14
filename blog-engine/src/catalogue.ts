@@ -210,8 +210,13 @@ export const CATALOGUE: CatalogueEntry[] = [
     cosmos: "natural",
     vegan: false,
     beeswax: false,
-    // "It is not tear-free" is the warning the notes ask for, not the banned claim.
-    banned: { pattern: /(?<!(?:\bnot|\bnever|n['’]t)\s+)\btear[- ]free\b|\bno more tears\b/i, message: "the shampoo is not tear-free" },
+    // "It is not tear-free." is the warning the notes ask for, not the banned claim. Only
+    // that plain statement passes: "Who says it is not tear-free?" still says it is.
+    banned: {
+      pattern:
+        /(?<=^(?!\W*(?:it|this shampoo|the\s+(?:[\w&'’-]+\s+){0,6}shampoo)\s+(?:is\s+not|isn['’]t)\s+tear[\s‐-―-]?free(?:\s*[,;.!]|\s*$|\s+(?:so|and|but)\b))[\s\S]*)(?:\btear[\s‐-―-]?free\b|\bno\s+more\s+tears\b)/i,
+      message: "the shampoo is not tear-free",
+    },
     notes: "A gel shampoo with no sulphates and no parabens; also works as a body wash. Not tear-free.",
     blurb: "A gel shampoo and body wash for babies and children, made without sulphates or parabens.",
   },
