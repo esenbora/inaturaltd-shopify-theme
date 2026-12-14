@@ -1,8 +1,13 @@
 // Search data for one article from DataForSEO: what UK searchers type around a
 // seed keyword, the questions Google shows for it, and the pages that rank.
-// No model is involved, so a brief costs about two US cents and no OpenRouter
-// credit. The credentials are the API login and API password from
+// No model is involved, so a brief costs two to three US cents and no
+// OpenRouter credit. The credentials are the API login and API password from
 // app.dataforseo.com/api-access, not the account password.
+//
+// Google withholds the volume of some phrases outright ("baby massage" and
+// "natural baby oil" come back empty from both DataForSEO Labs and Google Ads,
+// while "infant massage" and "baby oil" do not), so an article takes several
+// candidate seeds and the one with the most searches leads.
 
 import { checkFieldRules } from "./gate/rules.js";
 
@@ -28,8 +33,9 @@ export interface KeywordStat {
 }
 
 export interface SeoBrief {
+  /** The lead seed: the candidate with the most UK searches, else the first. */
   seed: KeywordStat;
-  /** Longer searches containing the seed, by volume, brand-rule-clean only. */
+  /** Longer searches containing the seed and the other candidates with volume, brand-rule-clean only. */
   related: KeywordStat[];
   /** Google's "People also ask" questions for the seed. */
   questions: string[];
@@ -45,8 +51,18 @@ export function dataForSeoCredentials(env: NodeJS.ProcessEnv = process.env): Cre
   return login && password ? { login, password } : null;
 }
 
-export async function seoBrief(creds: Credentials, seed: string): Promise<SeoBrief> {
-  const keyword = seed.trim().toLowerCase();
+export async function seoBrief(creds: Credentials, seeds: readonly string[]): Promise<SeoBrief> {
+  const candidates = [...new Set(seeds.map((s) => s.trim().toLowerCase()).filter(Boolean))];
+  if (candidates.length === 0) throw new Error("seoBrief needs at least one seed keyword");
+  let stats: KeywordStat[] = [];
+  let cost = 0;
+  if (candidates.length > 1) {
+    // About a cent for up to 700 phrases, so trying every candidate is cheap.
+    const overview = await callDataForSeo(creds, "/dataforseo_labs/google/keyword_overview/live", { ...UK, keywords: candidates });
+    stats = parseOverview(overview.result);
+    cost += overview.cost;
+  }
+  const keyword = leadKeyword(candidates, stats);
   const [suggestions, serp] = await Promise.all([
     callDataForSeo(creds, "/dataforseo_labs/google/keyword_suggestions/live", {
       ...UK,
@@ -57,10 +73,13 @@ export async function seoBrief(creds: Credentials, seed: string): Promise<SeoBri
     }),
     callDataForSeo(creds, "/serp/google/organic/live/advanced", { ...UK, keyword, depth: 10 }),
   ]);
+  const parsed = parseSuggestions(keyword, suggestions.result);
+  const leadStat = stats.find((k) => k.keyword === keyword);
   return {
-    ...parseSuggestions(keyword, suggestions.result),
+    seed: leadStat && leadStat.volume > parsed.seed.volume ? leadStat : parsed.seed,
+    related: mergeRelated(keyword, parsed.related, stats),
     ...parseSerp(serp.result),
-    cost: round(suggestions.cost + serp.cost),
+    cost: round(cost + suggestions.cost + serp.cost),
   };
 }
 
@@ -123,6 +142,34 @@ export function parseSuggestions(seed: string, result: unknown[]): Pick<SeoBrief
     .sort((a, b) => b.volume - a.volume)
     .slice(0, RELATED_KEPT);
   return { seed: seedStat, related };
+}
+
+export function parseOverview(result: unknown[]): KeywordStat[] {
+  const items = obj(result[0]).items;
+  return Array.isArray(items) ? items.map((i) => stat(i)).filter((k) => k.keyword) : [];
+}
+
+/** The usable candidate with the most UK searches; the first candidate when none has any. */
+export function leadKeyword(candidates: readonly string[], stats: readonly KeywordStat[]): string {
+  let lead = candidates[0] ?? "";
+  let best = 0;
+  for (const c of candidates) {
+    const volume = stats.find((k) => k.keyword === c)?.volume ?? 0;
+    if (volume > best && usableKeyword(c)) {
+      lead = c;
+      best = volume;
+    }
+  }
+  return lead;
+}
+
+/** Suggestions plus the other candidates that have volume, once each, by volume. */
+export function mergeRelated(lead: string, related: readonly KeywordStat[], candidates: readonly KeywordStat[]): KeywordStat[] {
+  const out = new Map<string, KeywordStat>();
+  for (const k of [...related, ...candidates]) {
+    if (k.keyword !== lead && k.volume > 0 && usableKeyword(k.keyword) && !out.has(k.keyword)) out.set(k.keyword, k);
+  }
+  return [...out.values()].sort((a, b) => b.volume - a.volume).slice(0, RELATED_KEPT);
 }
 
 export function parseSerp(result: unknown[]): Pick<SeoBrief, "questions" | "ranking"> {

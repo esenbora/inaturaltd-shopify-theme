@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, test } from "node:test";
-import { briefText, dataForSeoCredentials, parseSerp, parseSuggestions, seoBrief, usableKeyword } from "./seo-brief.js";
+import {
+  briefText,
+  dataForSeoCredentials,
+  leadKeyword,
+  mergeRelated,
+  parseOverview,
+  parseSerp,
+  parseSuggestions,
+  seoBrief,
+  usableKeyword,
+} from "./seo-brief.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -99,7 +109,7 @@ describe("seoBrief", () => {
       "/dataforseo_labs/google/keyword_suggestions/live": () => ok(SUGGESTIONS, 0.0105),
       "/serp/google/organic/live/advanced": () => ok(SERP, 0.002),
     });
-    const brief = await seoBrief(creds, "  Baby Oil ");
+    const brief = await seoBrief(creds, ["  Baby Oil "]);
     assert.equal(calls.length, 2);
     for (const c of calls) {
       assert.equal(c.auth, `Basic ${Buffer.from("user@example.com:s3cret-pass").toString("base64")}`);
@@ -113,13 +123,35 @@ describe("seoBrief", () => {
     assert.equal(brief.questions.length, 2);
   });
 
+  test("several seeds: one overview call picks the candidate with volume as the lead", async () => {
+    const calls = stubFetch({
+      "/dataforseo_labs/google/keyword_overview/live": () =>
+        ok({ items: [kw("natural baby oil", null), kw("baby oil", 9900, 0, "transactional"), kw("baby oil uses", null)] }, 0.0102),
+      "/dataforseo_labs/google/keyword_suggestions/live": () => ok(SUGGESTIONS, 0.0105),
+      "/serp/google/organic/live/advanced": () => ok(SERP, 0.002),
+    });
+    const brief = await seoBrief(creds, ["natural baby oil", "Baby Oil", "baby oil uses", "baby oil"]);
+    assert.equal(calls.length, 3);
+    const [overview] = calls[0]?.body as Array<Record<string, unknown>>;
+    assert.deepEqual(overview?.keywords, ["natural baby oil", "baby oil", "baby oil uses"]);
+    for (const c of calls.slice(1)) assert.equal((c.body as Array<Record<string, unknown>>)[0]?.keyword, "baby oil");
+    assert.equal(brief.seed.keyword, "baby oil");
+    assert.equal(brief.cost, 0.0227);
+  });
+
+  test("no seed is an error before any call", async () => {
+    const calls = stubFetch({});
+    await assert.rejects(seoBrief(creds, [" ", ""]), /at least one seed/);
+    assert.equal(calls.length, 0);
+  });
+
   test("a failed task throws its message and never the credentials", async () => {
     stubFetch({
       "/dataforseo_labs/google/keyword_suggestions/live": () =>
         new Response(JSON.stringify({ status_code: 20000, cost: 0, tasks: [{ status_code: 40501, status_message: "Invalid Field" }] }), { status: 200 }),
       "/serp/google/organic/live/advanced": () => ok(SERP),
     });
-    await assert.rejects(seoBrief(creds, "baby oil"), (err: Error) => {
+    await assert.rejects(seoBrief(creds, ["baby oil"]), (err: Error) => {
       assert.match(err.message, /Invalid Field/);
       assert.doesNotMatch(err.message, /s3cret|user@example/);
       return true;
@@ -131,11 +163,44 @@ describe("seoBrief", () => {
       "/dataforseo_labs/google/keyword_suggestions/live": () => new Response("Unauthorized", { status: 401 }),
       "/serp/google/organic/live/advanced": () => ok(SERP),
     });
-    await assert.rejects(seoBrief(creds, "baby oil"), (err: Error) => {
+    await assert.rejects(seoBrief(creds, ["baby oil"]), (err: Error) => {
       assert.match(err.message, /DataForSEO 401/);
       assert.doesNotMatch(err.message, /s3cret|user@example/);
       return true;
     });
+  });
+});
+
+describe("lead and related", () => {
+  const stat = (keyword: string, volume: number) => ({ keyword, volume, difficulty: null, intent: null });
+
+  test("the lead is the usable candidate with the most searches", () => {
+    const stats = [stat("baby massage", 0), stat("infant massage", 2900), stat("organic baby oil", 9000)];
+    assert.equal(leadKeyword(["baby massage", "infant massage", "organic baby oil"], stats), "infant massage");
+  });
+
+  test("with no volume anywhere the first candidate leads", () => {
+    assert.equal(leadKeyword(["baby massage", "baby massage oil"], [stat("baby massage", 0)]), "baby massage");
+    assert.equal(leadKeyword(["natural baby oil"], []), "natural baby oil");
+  });
+
+  test("related merges candidates once, drops the lead, zero volume and banned words", () => {
+    const related = mergeRelated(
+      "baby oil",
+      [stat("baby oil for dry skin", 880), stat("baby oil for massage", 720)],
+      [stat("baby oil", 9900), stat("baby shampoo", 4400), stat("baby oil for massage", 720), stat("natural baby oil", 0), stat("safe baby oil", 500)]
+    );
+    assert.deepEqual(
+      related.map((k) => k.keyword),
+      ["baby shampoo", "baby oil for dry skin", "baby oil for massage"]
+    );
+  });
+
+  test("parseOverview reads items and skips nameless ones", () => {
+    assert.deepEqual(parseOverview([{ items: [kw("baby oil", 12100, 0, "transactional"), { keyword_info: {} }] }]), [
+      { keyword: "baby oil", volume: 12100, difficulty: 0, intent: "transactional" },
+    ]);
+    assert.deepEqual(parseOverview([]), []);
   });
 });
 

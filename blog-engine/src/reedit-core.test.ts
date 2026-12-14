@@ -7,6 +7,7 @@ import {
   editMessage,
   EDIT_SYSTEM_PROMPT,
   faqSection,
+  lengthMisses,
   MAX_EDITS,
   newFailures,
   readProposal,
@@ -48,7 +49,7 @@ function proposal(over: Partial<Proposal> = {}): Proposal {
     primary_keyword: "baby massage",
     title: "Baby Massage at Home: A Gentle Guide for New UK Parents",
     meta_title: "Baby Massage at Home: A Gentle Guide",
-    meta_description: "A new description.",
+    meta_description: "Learn a calm baby massage routine at home: warm the room, pick a gentle oil, follow simple strokes and know when to stop. For new UK parents.",
     handle: "baby-massage-at-home-guide",
     edits: [],
     faq: [],
@@ -160,6 +161,29 @@ describe("applyProposal", () => {
     assert.ok(r.skipped.some((s) => s.startsWith("handle:")));
   });
 
+  test("a title or meta description outside the kit range keeps the stored one", () => {
+    const r = applyProposal(article(), view, proposal({ title: "Baby Massage: A Short Guide", meta_description: "Too short." }), new Set());
+    assert.equal(r.title, article().title);
+    assert.equal(r.metaDescription, article().metaDescription);
+    assert.ok(r.skipped.some((s) => s.startsWith("title:") && s.includes("27 characters")));
+    assert.ok(r.skipped.some((s) => s.startsWith("meta_description: 10 characters")));
+    assert.equal(r.handle, "baby-massage-at-home-guide");
+  });
+
+  test("lengthMisses flags only the fields that are set and off range", () => {
+    assert.deepEqual(lengthMisses(proposal()), []);
+    assert.deepEqual(lengthMisses(readProposal({})), []);
+    const misses = lengthMisses(proposal({ title: "Baby Massage: A Short Guide", meta_description: "Too short." }));
+    assert.deepEqual(
+      misses.map((m) => [m.check, m.rule, m.fixable]),
+      [
+        ["kit", "kit:title-length", true],
+        ["kit", "kit:meta-description-length", true],
+      ]
+    );
+    assert.match(misses[0]?.detail ?? "", /27 characters; it must be 50 to 60/);
+  });
+
   test("an empty proposal changes nothing but the brand suffix", () => {
     const r = applyProposal(article(), view, readProposal({}), new Set());
     assert.equal(r.bodyHtml, BODY);
@@ -198,6 +222,11 @@ describe("prompts", () => {
     assert.match(EDIT_SYSTEM_PROMPT, /COMPLIANCE/);
     assert.match(EDIT_SYSTEM_PROMPT, new RegExp(`at most ${MAX_EDITS}`));
     assert.doesNotMatch(EDIT_SYSTEM_PROMPT, /^LINKS$/m);
+  });
+
+  test("the system prompt keeps UK hyphenation", () => {
+    assert.match(EDIT_SYSTEM_PROMPT, /sulphate-free/);
+    assert.match(EDIT_SYSTEM_PROMPT, /never drop a hyphen/);
   });
 
   test("the user message lists reserved phrases and the current FAQ", () => {

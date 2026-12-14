@@ -1,9 +1,10 @@
 // Re-edits hidden drafts with Google UK search data from DataForSEO.
 //
-//   node dist/reedit.js preview --out <dir> <articleId>=<seed keyword> ...
+//   node dist/reedit.js preview --out <dir> <articleId>=<seed>[|<seed>...] ...
 //   node dist/reedit.js apply   --out <dir> <articleId> ...
 //
-// preview reads the drafts and the store, asks DataForSEO and the model, and
+// preview reads the drafts and the store, asks DataForSEO (the candidate seed
+// with the most UK searches leads; see seo-brief.ts) and then the model, and
 // writes the proposed edits to <dir> (one JSON and one HTML page per draft and
 // a summary). It writes nothing to Shopify. apply writes a previewed proposal
 // as it stands, without asking the model again, and only if the draft has not
@@ -22,6 +23,8 @@ import {
   checkRevision,
   EDIT_SYSTEM_PROMPT,
   editMessage,
+  faqSection,
+  lengthMisses,
   readProposal,
   type Revised,
 } from "./reedit-core.js";
@@ -37,13 +40,15 @@ const PRICE = { prompt: 2 / 1e6, completion: 10 / 1e6 };
 
 interface Saved {
   id: string;
-  seed: string;
+  /** The candidate seeds as given; brief.seed is the one that led. */
+  seeds: string[];
   /** sha256 of the body the proposal was built on; apply refuses if it changed. */
   bodyHash: string;
   original: { title: string; handle: string; metaTitle: string; metaDescription: string };
   primaryKeyword: string;
   revised: Revised;
   failures: Failure[];
+  faq: { before: string[]; after: string[] };
   overlaps: string[];
   brief: SeoBrief;
   tokens: { prompt: number; completion: number };
@@ -67,7 +72,7 @@ function parseArgs(argv: string[]): { mode: string; out: string; items: string[]
   const out = at >= 0 ? rest[at + 1] : undefined;
   const items = rest.filter((_, i) => i !== at && i !== at + 1);
   if (!["preview", "apply"].includes(mode) || !out || items.length === 0) {
-    throw new Error("usage: reedit.js preview --out <dir> <articleId>=<seed> ... | reedit.js apply --out <dir> <articleId> ...");
+    throw new Error("usage: reedit.js preview --out <dir> <articleId>=<seed>[|<seed>...] ... | reedit.js apply --out <dir> <articleId> ...");
   }
   return { mode, out, items };
 }
@@ -78,9 +83,10 @@ async function preview(out: string, items: string[]): Promise<void> {
   const apiKey = env("OPENROUTER_API_KEY");
   if (!apiKey) throw new Error("OPENROUTER_API_KEY is not set");
   const targets = items.map((item) => {
-    const [id = "", ...seed] = item.split("=");
-    if (!/^\d+$/.test(id) || !seed.join("=").trim()) throw new Error(`"${item}" is not <articleId>=<seed keyword>`);
-    return { id, seed: seed.join("=").trim().toLowerCase() };
+    const [id = "", ...rest] = item.split("=");
+    const seeds = rest.join("=").split("|").map((x) => x.trim().toLowerCase()).filter(Boolean);
+    if (!/^\d+$/.test(id) || seeds.length === 0) throw new Error(`"${item}" is not <articleId>=<seed>[|<seed>...]`);
+    return { id, seeds };
   });
 
   const reader = await adapter(true);
@@ -96,31 +102,41 @@ async function preview(out: string, items: string[]): Promise<void> {
     maxRetries: 2,
   });
 
-  mkdirSync(out, { recursive: true });
-  const saved: Saved[] = [];
+  // Every draft and brief first: a DataForSEO failure then costs no OpenRouter
+  // credit, and each draft's reserved phrases are the other drafts' lead seeds.
+  const drafts: { id: string; seeds: string[]; article: StoredArticle; brief: SeoBrief }[] = [];
   for (const t of targets) {
     const article = await reader.fetchArticle(t.id);
     if (article.published) throw new Error(`${t.id} is published; this tool only edits hidden drafts`);
-    const brief = await seoBrief(creds, t.seed);
-    const reserved = targets.filter((o) => o.id !== t.id).map((o) => o.seed);
+    const brief = await seoBrief(creds, t.seeds);
+    console.info(`[reedit] ${t.id}: lead seed "${brief.seed.keyword}" ${brief.seed.volume}/month, ${brief.related.length} related, DataForSEO $${brief.cost}`);
+    drafts.push({ ...t, article, brief });
+  }
+
+  mkdirSync(out, { recursive: true });
+  const saved: Saved[] = [];
+  for (const { id, seeds, article, brief } of drafts) {
+    const reserved = drafts.filter((o) => o.id !== id).map((o) => o.brief.seed.keyword);
     const result = await proposeWithCheck(llm, article, brief, reserved, articles, kit);
+    const questions = (html: string): string[] => faqSection(html)?.pairs.map((q) => q.question) ?? [];
     const s: Saved = {
-      id: t.id,
-      seed: t.seed,
+      id,
+      seeds,
       bodyHash: hash(article.bodyHtml),
       original: { title: article.title, handle: article.handle, metaTitle: article.metaTitle, metaDescription: article.metaDescription },
       ...result,
+      faq: { before: questions(article.bodyHtml), after: questions(result.revised.bodyHtml) },
       overlaps: articles
         .filter((a) => a.published && topicOverlap(result.primaryKeyword, a) >= TOPIC_OVERLAP)
         .map((a) => `${a.title} (/blogs/news/${a.handle})`),
       brief,
     };
     saved.push(s);
-    writeFileSync(path.join(out, `${t.id}.json`), JSON.stringify(s, null, 2));
-    writeFileSync(path.join(out, `${t.id}.html`), previewPage(s));
+    writeFileSync(path.join(out, `${id}.json`), JSON.stringify(s, null, 2));
+    writeFileSync(path.join(out, `${id}.html`), previewPage(s));
     console.info(
-      `[reedit] ${t.id} "${s.revised.title}": ${s.revised.applied.length} edit(s), ${s.failures.length} new failure(s), ` +
-        `${s.tokens.prompt}+${s.tokens.completion} tokens, DataForSEO $${brief.cost}`
+      `[reedit] ${id} "${s.revised.title}": ${s.revised.applied.length} edit(s), ${s.failures.length} new failure(s), ` +
+        `${s.tokens.prompt}+${s.tokens.completion} tokens`
     );
   }
   writeFileSync(path.join(out, "summary.md"), summary(saved));
@@ -142,7 +158,7 @@ async function proposeWithCheck(
     { role: "user", content: editMessage(article, view, brief, reserved) },
   ];
   llm.takeUsage();
-  let best: { primaryKeyword: string; revised: Revised; failures: Failure[] } | null = null;
+  let best: { primaryKeyword: string; revised: Revised; failures: Failure[]; score: number } | null = null;
   let attempts = 0;
   // One revision at most: it is a few cents, and a second miss goes to a human anyway.
   while (attempts < 2) {
@@ -151,12 +167,16 @@ async function proposeWithCheck(
     const proposal = readProposal(data);
     const revised = applyProposal(article, view, proposal, taken);
     const failures = checkRevision(article, revised, kit);
-    if (!best || failures.length < best.failures.length) best = { primaryKeyword: proposal.primary_keyword, revised, failures };
-    if (failures.length === 0) break;
-    messages.push({ role: "assistant", content: JSON.stringify(data) }, { role: "user", content: `${revisionNote(failures)}\nReturn the whole JSON again.` });
+    // A title or meta description of the wrong length is not applied, but it
+    // still earns the one retry and counts against the attempt.
+    const toFix = [...failures, ...lengthMisses(proposal)];
+    if (!best || toFix.length < best.score) best = { primaryKeyword: proposal.primary_keyword, revised, failures, score: toFix.length };
+    if (toFix.length === 0) break;
+    messages.push({ role: "assistant", content: JSON.stringify(data) }, { role: "user", content: `${revisionNote(toFix)}\nReturn the whole JSON again.` });
   }
   if (!best) throw new Error("no proposal");
-  return { ...best, tokens: llm.takeUsage(), attempts };
+  const { primaryKeyword, revised, failures } = best;
+  return { primaryKeyword, revised, failures, tokens: llm.takeUsage(), attempts };
 }
 
 async function apply(out: string, ids: string[]): Promise<void> {
@@ -199,6 +219,14 @@ function changed(label: string, before: string, after: string): string {
   return before === after ? `- **${label}:** değişmedi (${before})` : `- **${label}:** ${before} → **${after}**`;
 }
 
+function faqLines(faq: Saved["faq"]): string[] {
+  if (faq.before.join("\n") === faq.after.join("\n")) return ["- değişmedi"];
+  return [
+    ...faq.before.filter((q) => !faq.after.includes(q)).map((q) => `- ~~${q}~~`),
+    ...faq.after.map((q) => (faq.before.includes(q) ? `- ${q} (aynı)` : `- **${q}** (yeni)`)),
+  ];
+}
+
 function summary(saved: Saved[]): string {
   const lines = ["# DataForSEO ile düzenleme önizlemesi", "", "Shopify'a hiçbir şey yazılmadı. Taslaklar gizli.", ""];
   for (const s of saved) {
@@ -206,7 +234,7 @@ function summary(saved: Saved[]): string {
     lines.push(
       `## ${s.revised.title}`,
       "",
-      `Taslak ${s.id}. Tohum: "${s.seed}", ${b.seed.volume}/ay${b.seed.difficulty === null ? "" : `, zorluk ${b.seed.difficulty}`}.`,
+      `Taslak ${s.id}. Aday tohumlar: ${s.seeds.join(", ")}. Seçilen: "${b.seed.keyword}", ${b.seed.volume}/ay${b.seed.difficulty === null ? "" : `, zorluk ${b.seed.difficulty}`}.`,
       `Hedef anahtar kelime: **${s.primaryKeyword || "(yok)"}**`,
       "",
       "İlgili aramalar (UK, aylık): " + (b.related.length ? b.related.slice(0, 8).map((k) => `${k.keyword} ${k.volume}`).join(", ") : "yok"),
@@ -217,6 +245,9 @@ function summary(saved: Saved[]): string {
       changed("Meta başlık", s.original.metaTitle, s.revised.metaTitle),
       changed("Meta açıklama", s.original.metaDescription, s.revised.metaDescription),
       changed("URL", s.original.handle, s.revised.handle),
+      "",
+      "**SSS soruları:**",
+      ...faqLines(s.faq),
       "",
       `**Paragraf/başlık düzenlemeleri (${s.revised.applied.length}):**`,
       ...s.revised.applied.flatMap((a) => [`- ~~${a.before}~~`, `  → ${a.after}`]),

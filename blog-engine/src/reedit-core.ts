@@ -10,7 +10,7 @@ import { checkNumbers } from "./gate/numbers.js";
 import { checkRules } from "./gate/rules.js";
 import { htmlToText, normalizeForMatch, type Failure } from "./gate/text.js";
 import { draftHtml } from "./gated-write.js";
-import { articleSlug, checkKit, metaTitle, META_SUFFIX, type KitContext } from "./kit-checks.js";
+import { articleSlug, checkKit, META_DESCRIPTION_RANGE, metaTitle, META_SUFFIX, TITLE_RANGE, type KitContext } from "./kit-checks.js";
 import { PERMANENT_SYSTEM_PROMPT } from "./prompt.js";
 import { briefText, type SeoBrief } from "./seo-brief.js";
 import type { StoredArticle } from "./shopify-adapter.js";
@@ -126,8 +126,10 @@ WHAT YOU RETURN
 - meta_title: at most ${60 - META_SUFFIX.length} characters, without the brand (" | INature UK" is added after it).
 - meta_description: 140 to 155 characters, uses the primary keyword or a close variant, does not repeat the title, ends with a full sentence.
 - handle: lowercase English words joined by hyphens, 3 to 6 words, built on the primary keyword, no date.
-- edits: at most ${MAX_EDITS}. Each rewrites one [B#] block so it uses a related search phrase naturally or answers a searcher's question more directly. Keep every fact and the meaning, keep about the same length, plain text only (no HTML, no links). A heading stays a short heading with no full stop. Never edit a [locked] block. Never add a fact, number, product, ingredient, certificate, duration or claim that the article does not already state. Fewer, better edits beat many.
+- edits: at most ${MAX_EDITS}. Each rewrites one [B#] block so it uses a related search phrase naturally or answers a searcher's question more directly. Keep every fact and the meaning, keep about the same length, plain text only (no HTML, no links). A heading stays a short heading with no full stop. Never edit a [locked] block. Never add a fact, number, product, ingredient, certificate, duration or claim that the article does not already state. Fewer, better edits beat many: an edit that only inserts a keyword into a sentence that read well already is not worth making.
 - faq: 3 to 5 question and answer pairs that replace the current FAQ. Take the questions from "People also ask" where the article already holds the answer, reworded where a question uses a word the rules ban (for example "safe" becomes "suitable"). Keep current FAQ questions only to reach 3. Each answer is 1 to 3 sentences built only from facts already in the article.
+
+Keep correct UK hyphenation in every field: sulphate-free, paraben-free, plant-based, fragrance-free. Google reads a hyphen and a space the same way, so never drop a hyphen to match a search phrase.
 
 Reply with JSON only:
 {"primary_keyword": "", "title": "", "meta_title": "", "meta_description": "", "handle": "", "edits": [{"block": "B1", "text": ""}], "faq": [{"question": "", "answer": ""}]}`;
@@ -213,7 +215,16 @@ export function applyProposal(article: StoredArticle, view: ArticleView, p: Prop
     bodyHtml = bodyHtml.slice(0, r.start) + r.html + bodyHtml.slice(r.end);
   }
 
-  const title = p.title || article.title;
+  // A title or meta description outside the kit's range keeps the stored one,
+  // so a near miss never reaches Shopify; lengthMisses() asks the model again first.
+  let title = article.title;
+  if (p.title && inRange(p.title, TITLE_RANGE)) title = p.title;
+  else if (p.title) skipped.push(`title: "${p.title}" is ${chars(p.title)} characters, outside 50 to 60; kept the current title`);
+  let metaDescription = article.metaDescription;
+  if (p.meta_description && inRange(p.meta_description, META_DESCRIPTION_RANGE)) metaDescription = p.meta_description;
+  else if (p.meta_description) {
+    skipped.push(`meta_description: ${chars(p.meta_description)} characters, outside 140 to 155; kept the current one`);
+  }
   // No handle from the model keeps the URL; it is not rebuilt from the new title.
   let handle = p.handle ? articleSlug(p.handle, title) : article.handle;
   if (!handle || (handle !== article.handle && takenHandles.has(handle))) {
@@ -225,10 +236,28 @@ export function applyProposal(article: StoredArticle, view: ArticleView, p: Prop
     handle,
     bodyHtml,
     metaTitle: p.meta_title ? metaTitle(p.meta_title) : article.metaTitle,
-    metaDescription: p.meta_description || article.metaDescription,
+    metaDescription,
     applied: [...chosen.values()].map(({ block, text }) => ({ block: block.id, before: block.text, after: text })),
     skipped,
   };
+}
+
+const chars = (s: string): number => [...s.trim()].length;
+const inRange = (s: string, [min, max]: readonly [number, number]): boolean => chars(s) >= min && chars(s) <= max;
+
+/**
+ * The proposal's title and meta description when their length is off. They are
+ * not applied (applyProposal keeps the stored ones), but the model gets one
+ * more try at them through the revision note.
+ */
+export function lengthMisses(p: Proposal): Failure[] {
+  const miss = (rule: string, text: string, detail: string): Failure => ({ check: "kit", rule: `kit:${rule}`, text, detail, fixable: true });
+  const out: Failure[] = [];
+  if (p.title && !inRange(p.title, TITLE_RANGE)) out.push(miss("title-length", p.title, `The title is ${chars(p.title)} characters; it must be 50 to 60.`));
+  if (p.meta_description && !inRange(p.meta_description, META_DESCRIPTION_RANGE)) {
+    out.push(miss("meta-description-length", p.meta_description, `The meta description is ${chars(p.meta_description)} characters; it must be 140 to 155.`));
+  }
+  return out;
 }
 
 function asPost(a: { title: string; handle: string; bodyHtml: string; metaTitle: string; metaDescription: string }, excerpt: string, tags: string[]): BlogPostContent {
