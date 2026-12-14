@@ -186,6 +186,46 @@ export class ShopifyAdapter implements StorageAdapter {
     }
   }
 
+  /** One article with its SEO fields, for re-editing a draft. A read. */
+  async fetchArticle(articleId: string): Promise<StoredArticle> {
+    const blogId = await this.readBlogId();
+    if (!blogId) throw new Error(`No blog "${this.blogHandle}" to read article ${articleId} from`);
+    const base = `/blogs/${encodeURIComponent(blogId)}/articles/${encodeURIComponent(articleId)}`;
+    const [data, fields] = await Promise.all([
+      this.requestShopify("GET", `${base}.json`),
+      this.requestShopify("GET", `${base}/metafields.json?namespace=global`),
+    ]);
+    return parseStoredArticle(data, fields);
+  }
+
+  /**
+   * Rewrites an article's text and SEO fields and leaves its visibility, cover
+   * and tags alone, so a hidden draft stays hidden. The metafields go through
+   * metafieldsSet, which updates a field in place where the article already
+   * has one and creates it where not.
+   */
+  async updateArticleText(
+    articleId: string,
+    text: { title: string; handle: string; bodyHtml: string; metaTitle: string; metaDescription: string }
+  ): Promise<void> {
+    if (this.dryRun) {
+      console.info(`[dry-run] Would update the text of Shopify article ${articleId}`);
+      return;
+    }
+    const blogId = await this.ensureBlog();
+    await this.requestShopify("PUT", `/blogs/${encodeURIComponent(blogId)}/articles/${encodeURIComponent(articleId)}.json`, {
+      article: { id: articleId, title: text.title, handle: text.handle, body_html: text.bodyHtml },
+    });
+    const ownerId = `gid://shopify/Article/${articleId}`;
+    const field = (key: string, value: string) => ({ ownerId, namespace: "global", key, type: "single_line_text_field", value });
+    const data = await this.requestShopify("POST", "/graphql.json", {
+      query: `mutation Seo($m: [MetafieldsSetInput!]!) { metafieldsSet(metafields: $m) { metafields { key } userErrors { field message } } }`,
+      variables: { m: [field("title_tag", text.metaTitle.slice(0, 60)), field("description_tag", text.metaDescription.slice(0, 155))] },
+    });
+    const errors = (data as { data?: { metafieldsSet?: { userErrors?: { message?: string }[] } } }).data?.metafieldsSet?.userErrors ?? [];
+    if (errors.length) throw new Error(`Shopify metafieldsSet: ${errors.map((e) => e.message).join("; ")}`);
+  }
+
   /** The blog's id without creating it, so DRY_RUN can read the real blog. */
   private async readBlogId(): Promise<string | null> {
     if (!this.dryRun) return this.ensureBlog();
@@ -434,6 +474,39 @@ export interface ArticleSummary {
   title: string;
   handle: string;
   published: boolean;
+}
+
+export interface StoredArticle extends ArticleSummary {
+  id: string;
+  bodyHtml: string;
+  summaryHtml: string;
+  tags: string[];
+  /** The SEO title and description Shopify shows in search results; "" when unset. */
+  metaTitle: string;
+  metaDescription: string;
+}
+
+function parseStoredArticle(data: unknown, fields: unknown): StoredArticle {
+  const a = isRecord(data) && isRecord(data.article) ? data.article : null;
+  const id = a ? stringifyId(a.id) : null;
+  if (!a || !id) throw new Error("Shopify returned invalid article response");
+  const text = (v: unknown): string => (typeof v === "string" ? v : "");
+  const list = isRecord(fields) && Array.isArray(fields.metafields) ? fields.metafields : [];
+  const meta = (key: string): string => {
+    const m = list.find((f: unknown) => isRecord(f) && f.namespace === "global" && f.key === key);
+    return isRecord(m) ? text(m.value) : "";
+  };
+  return {
+    id,
+    title: text(a.title),
+    handle: text(a.handle),
+    published: text(a.published_at).length > 0,
+    bodyHtml: text(a.body_html),
+    summaryHtml: text(a.summary_html),
+    tags: text(a.tags).split(",").map((t) => t.trim()).filter(Boolean),
+    metaTitle: meta("title_tag"),
+    metaDescription: meta("description_tag"),
+  };
 }
 
 function parseActiveProducts(data: unknown): { products: ProductInfo[]; next: string | null } {

@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, test } from "node:test";
+import { briefText, dataForSeoCredentials, parseSerp, parseSuggestions, seoBrief, usableKeyword } from "./seo-brief.js";
+
+const realFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+const creds = { login: "user@example.com", password: "s3cret-pass" };
+
+function ok(result: unknown, cost = 0.01): Response {
+  return new Response(JSON.stringify({ status_code: 20000, cost, tasks: [{ status_code: 20000, result: [result] }] }), { status: 200 });
+}
+
+/** Answers by path and records each request. */
+function stubFetch(byPath: Record<string, () => Response>): Array<{ url: string; auth: string; body: unknown }> {
+  const calls: Array<{ url: string; auth: string; body: unknown }> = [];
+  globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+    const u = String(url);
+    calls.push({ url: u, auth: String((init?.headers as Record<string, string>).Authorization), body: JSON.parse(String(init?.body)) });
+    const path = Object.keys(byPath).find((p) => u.endsWith(p));
+    if (!path) throw new Error(`unexpected ${u}`);
+    return byPath[path]!();
+  }) as typeof fetch;
+  return calls;
+}
+
+const kw = (keyword: string, volume: number | null, difficulty: number | null = 20, intent = "informational") => ({
+  keyword,
+  keyword_info: { search_volume: volume },
+  keyword_properties: { keyword_difficulty: difficulty },
+  search_intent_info: { main_intent: intent },
+});
+
+const SUGGESTIONS = {
+  seed_keyword_data: kw("baby oil", 9900, 35, "commercial"),
+  items: [
+    kw("baby oil", 9900),
+    kw("best baby oil", 1000),
+    kw("mustela baby oil", 500),
+    kw("organic baby oil", 400),
+    kw("is baby oil safe", 300),
+    kw("baby oil for massage", 720),
+    kw("baby oil for dry skin", 880),
+    kw("baby oil uses", 0),
+    kw("baby oil for hair", null),
+  ],
+};
+
+const SERP = {
+  items: [
+    { type: "organic", title: "Baby oil guide", domain: "nhs.uk" },
+    {
+      type: "people_also_ask",
+      items: [{ title: "Is baby oil good for newborns?" }, { title: "Can you use baby oil on a face?" }, { title: "Is baby oil good for newborns?" }],
+    },
+    { type: "organic", title: "", domain: "empty.example" },
+    { type: "organic", title: "Oils for babies", domain: "example.co.uk" },
+  ],
+};
+
+describe("seo brief parsing", () => {
+  test("related keywords drop the seed, zero volume, competitors and banned words, and sort by volume", () => {
+    const { seed, related } = parseSuggestions("baby oil", [SUGGESTIONS]);
+    assert.deepEqual(seed, { keyword: "baby oil", volume: 9900, difficulty: 35, intent: "commercial" });
+    assert.deepEqual(
+      related.map((k) => k.keyword),
+      ["baby oil for dry skin", "baby oil for massage"],
+    );
+  });
+
+  test("a reply with no seed data still names the seed", () => {
+    const { seed, related } = parseSuggestions("baby oil", [{}]);
+    assert.deepEqual(seed, { keyword: "baby oil", volume: 0, difficulty: null, intent: null });
+    assert.deepEqual(related, []);
+  });
+
+  test("SERP gives deduplicated questions and titled organic results in order", () => {
+    const { questions, ranking } = parseSerp([SERP]);
+    assert.deepEqual(questions, ["Is baby oil good for newborns?", "Can you use baby oil on a face?"]);
+    assert.deepEqual(ranking, [
+      { title: "Baby oil guide", domain: "nhs.uk" },
+      { title: "Oils for babies", domain: "example.co.uk" },
+    ]);
+  });
+
+  test("usableKeyword follows the field rules", () => {
+    assert.equal(usableKeyword("baby massage oil"), true);
+    assert.equal(usableKeyword("best baby oil"), false);
+    assert.equal(usableKeyword("is baby oil safe for newborns"), false);
+    assert.equal(usableKeyword("mustela stretch mark cream"), false);
+  });
+});
+
+describe("seoBrief", () => {
+  test("calls both endpoints for Google UK with Basic auth and sums the cost", async () => {
+    const calls = stubFetch({
+      "/dataforseo_labs/google/keyword_suggestions/live": () => ok(SUGGESTIONS, 0.0105),
+      "/serp/google/organic/live/advanced": () => ok(SERP, 0.002),
+    });
+    const brief = await seoBrief(creds, "  Baby Oil ");
+    assert.equal(calls.length, 2);
+    for (const c of calls) {
+      assert.equal(c.auth, `Basic ${Buffer.from("user@example.com:s3cret-pass").toString("base64")}`);
+      const [task] = c.body as Array<Record<string, unknown>>;
+      assert.equal(task?.keyword, "baby oil");
+      assert.equal(task?.location_code, 2826);
+      assert.equal(task?.language_code, "en");
+    }
+    assert.equal(brief.cost, 0.0125);
+    assert.equal(brief.seed.volume, 9900);
+    assert.equal(brief.questions.length, 2);
+  });
+
+  test("a failed task throws its message and never the credentials", async () => {
+    stubFetch({
+      "/dataforseo_labs/google/keyword_suggestions/live": () =>
+        new Response(JSON.stringify({ status_code: 20000, cost: 0, tasks: [{ status_code: 40501, status_message: "Invalid Field" }] }), { status: 200 }),
+      "/serp/google/organic/live/advanced": () => ok(SERP),
+    });
+    await assert.rejects(seoBrief(creds, "baby oil"), (err: Error) => {
+      assert.match(err.message, /Invalid Field/);
+      assert.doesNotMatch(err.message, /s3cret|user@example/);
+      return true;
+    });
+  });
+
+  test("an HTTP error throws with the status and never the credentials", async () => {
+    stubFetch({
+      "/dataforseo_labs/google/keyword_suggestions/live": () => new Response("Unauthorized", { status: 401 }),
+      "/serp/google/organic/live/advanced": () => ok(SERP),
+    });
+    await assert.rejects(seoBrief(creds, "baby oil"), (err: Error) => {
+      assert.match(err.message, /DataForSEO 401/);
+      assert.doesNotMatch(err.message, /s3cret|user@example/);
+      return true;
+    });
+  });
+});
+
+describe("credentials and brief text", () => {
+  test("both variables are needed", () => {
+    assert.equal(dataForSeoCredentials({ DATAFORSEO_LOGIN: "a" }), null);
+    assert.equal(dataForSeoCredentials({ DATAFORSEO_LOGIN: " ", DATAFORSEO_PASSWORD: "b" }), null);
+    assert.deepEqual(dataForSeoCredentials({ DATAFORSEO_LOGIN: "a", DATAFORSEO_PASSWORD: "b" }), { login: "a", password: "b" });
+  });
+
+  test("brief text lists volumes, questions and ranking titles", () => {
+    const text = briefText({
+      seed: { keyword: "baby oil", volume: 9900, difficulty: 35, intent: "commercial" },
+      related: [{ keyword: "baby oil for massage", volume: 720, difficulty: null, intent: null }],
+      questions: ["Is baby oil good for newborns?"],
+      ranking: [],
+      cost: 0,
+    });
+    assert.match(text, /^Seed keyword \(Google UK\): baby oil: 9900\/month, difficulty 35, commercial/);
+    assert.match(text, /- baby oil for massage: 720\/month\n/);
+    assert.match(text, /- Is baby oil good for newborns\?/);
+    assert.match(text, /- none$/);
+  });
+});
