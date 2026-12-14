@@ -13,6 +13,7 @@ import {
   readProposal,
   type Proposal,
 } from "./reedit-core.js";
+import type { SeoBrief } from "./seo-brief.js";
 import type { StoredArticle } from "./shopify-adapter.js";
 
 const BODY = [
@@ -29,6 +30,8 @@ const BODY = [
   "<h3>How long?</h3>\n<p>About 10 minutes is plenty.</p>",
   '<p>See our <a href="/collections/baby">baby range</a>.</p>',
 ].join("\n");
+
+const BRIEF: SeoBrief = { seed: { keyword: "baby massage", volume: 1900, difficulty: 12, intent: null }, related: [], questions: ["How do you massage a baby?"], ranking: [], cost: 0.01 };
 
 function article(body = BODY): StoredArticle {
   return {
@@ -96,6 +99,34 @@ describe("articleView", () => {
 
 describe("applyProposal", () => {
   const view = articleView(BODY);
+
+  test("a dropped or reworded safety FAQ pair comes back word for word", () => {
+    const body = BODY.replace(
+      "<h3>How long?</h3>",
+      "<h3>Is it suitable for sensitive skin?</h3>\n<p>It contains soy-derived ingredients. Patch test first.</p>\n<h3>How long?</h3>"
+    );
+    const v = articleView(body);
+    const own = (n: number) => Array.from({ length: n }, (_, i) => ({ question: `Q${i}?`, answer: `A${i}.` }));
+    const r = applyProposal(article(body), v, proposal({ faq: own(5) }), new Set());
+    const pairs = faqSection(r.bodyHtml)?.pairs ?? [];
+    assert.equal(pairs.length, 5);
+    assert.deepEqual(pairs.at(-1), {
+      question: "Is it suitable for sensitive skin?",
+      answer: "It contains soy-derived ingredients. Patch test first.",
+    });
+    assert.ok(r.skipped.some((s) => /kept 1 locked pair/.test(s)));
+    assert.match(editMessage(article(body), v, BRIEF, []), /\[locked\] Q: Is it suitable for sensitive skin\?/);
+
+    const reworded = own(2).concat({ question: "Is it suitable for sensitive skin?", answer: "It has soy." });
+    const again = faqSection(applyProposal(article(body), v, proposal({ faq: reworded }), new Set()).bodyHtml)?.pairs ?? [];
+    assert.deepEqual(again.map((q) => q.answer), ["A0.", "A1.", "It contains soy-derived ingredients. Patch test first."]);
+  });
+
+  test("a kept safety pair and pairs without allergens pass through untouched", () => {
+    const r = applyProposal(article(), view, proposal({ faq: [{ question: "Q?", answer: "Ten minutes." }] }), new Set());
+    assert.deepEqual(faqSection(r.bodyHtml)?.pairs, [{ question: "Q?", answer: "Ten minutes." }]);
+    assert.ok(!r.skipped.some((s) => /locked pair/.test(s)));
+  });
 
   test("rewrites only the chosen blocks, escapes text and replaces the FAQ pairs", () => {
     const r = applyProposal(
@@ -224,16 +255,17 @@ describe("prompts", () => {
     assert.doesNotMatch(EDIT_SYSTEM_PROMPT, /^LINKS$/m);
   });
 
-  test("the system prompt keeps UK hyphenation", () => {
+  test("the system prompt keeps UK hyphenation and natural word order", () => {
     assert.match(EDIT_SYSTEM_PROMPT, /sulphate-free/);
     assert.match(EDIT_SYSTEM_PROMPT, /never drop a hyphen/);
+    assert.match(EDIT_SYSTEM_PROMPT, /Never write an ungrammatical string/);
   });
 
   test("the user message lists reserved phrases and the current FAQ", () => {
     const msg = editMessage(
       article(),
       articleView(BODY),
-      { seed: { keyword: "baby massage", volume: 1900, difficulty: 12, intent: null }, related: [], questions: ["How do you massage a baby?"], ranking: [], cost: 0.01 },
+      BRIEF,
       ["natural baby oil"]
     );
     assert.match(msg, /reserved for other drafts \(never target them\): natural baby oil/);

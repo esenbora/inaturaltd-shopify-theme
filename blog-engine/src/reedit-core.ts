@@ -65,6 +65,15 @@ const ELEMENT = /<(h2|h3|p|li)\b([^>]*)>([\s\S]*?)<\/\1>/gi;
 const FAQ_HEADING = /frequently asked questions|\bfaqs?\b/i;
 // The baby and pregnancy safety lines must survive word for word.
 const LOCKED_TEXT = /if symptoms persist|patch[- ]test|small (?:amount|area|patch)/i;
+// An FAQ pair carrying a safety or allergen line is kept word for word too,
+// because the model replaces the whole FAQ and can silently drop it.
+const LOCKED_FAQ = /\b(?:soy|nuts?|almond|allerg\w*|sesame|lanolin)\b/i;
+const FAQ_MAX = 5;
+
+export function lockedPair(q: { question: string; answer: string }): boolean {
+  const text = `${q.question} ${q.answer}`;
+  return LOCKED_TEXT.test(text) || LOCKED_FAQ.test(text);
+}
 
 export function articleView(html: string): ArticleView {
   const faq = faqSection(html);
@@ -127,16 +136,18 @@ WHAT YOU RETURN
 - meta_description: 140 to 155 characters, uses the primary keyword or a close variant, does not repeat the title, ends with a full sentence.
 - handle: lowercase English words joined by hyphens, 3 to 6 words, built on the primary keyword, no date.
 - edits: at most ${MAX_EDITS}. Each rewrites one [B#] block so it uses a related search phrase naturally or answers a searcher's question more directly. Keep every fact and the meaning, keep about the same length, plain text only (no HTML, no links). A heading stays a short heading with no full stop. Never edit a [locked] block. Never add a fact, number, product, ingredient, certificate, duration or claim that the article does not already state. Fewer, better edits beat many: an edit that only inserts a keyword into a sentence that read well already is not worth making.
-- faq: 3 to 5 question and answer pairs that replace the current FAQ. Take the questions from "People also ask" where the article already holds the answer, reworded where a question uses a word the rules ban (for example "safe" becomes "suitable"). Keep current FAQ questions only to reach 3. Each answer is 1 to 3 sentences built only from facts already in the article.
+- faq: 3 to 5 question and answer pairs that replace the current FAQ. Take the questions from "People also ask" where the article already holds the answer, reworded where a question uses a word the rules ban (for example "safe" becomes "suitable"). Keep current FAQ questions only to reach 3. Each answer is 1 to 3 sentences built only from facts already in the article. A current pair marked [locked] carries a safety or allergen line: copy it into your faq word for word.
 
 Keep correct UK hyphenation in every field: sulphate-free, paraben-free, plant-based, fragrance-free. Google reads a hyphen and a space the same way, so never drop a hyphen to match a search phrase.
+
+Write every search phrase as natural English. Google matches a phrase whatever its word order and small words, so "stretch marks pregnancy" goes into the text as "stretch marks in pregnancy" or "pregnancy stretch marks". Never write an ungrammatical string to match a search, and never glue extra words onto a phrase to make a new one.
 
 Reply with JSON only:
 {"primary_keyword": "", "title": "", "meta_title": "", "meta_description": "", "handle": "", "edits": [{"block": "B1", "text": ""}], "faq": [{"question": "", "answer": ""}]}`;
 
 export function editMessage(article: StoredArticle, view: ArticleView, brief: SeoBrief, reserved: string[]): string {
   const faq = view.faq?.pairs.length
-    ? view.faq.pairs.map((p) => `Q: ${p.question}\nA: ${p.answer}`).join("\n")
+    ? view.faq.pairs.map((p) => `${lockedPair(p) ? "[locked] " : ""}Q: ${p.question}\nA: ${p.answer}`).join("\n")
     : "(none)";
   return [
     "SEARCH DATA (DataForSEO, Google UK)",
@@ -202,7 +213,17 @@ export function applyProposal(article: StoredArticle, view: ArticleView, p: Prop
     end: block.end,
     html: `<${block.tag}>${escapeHtml(text)}</${block.tag}>`,
   }));
-  const faq = p.faq.filter((q) => q.question && q.answer);
+  let faq = p.faq.filter((q) => q.question && q.answer);
+  if (view.faq && faq.length) {
+    const kept = (q: { question: string; answer: string }) =>
+      faq.some((f) => f.question === q.question && f.answer === q.answer);
+    const missing = view.faq.pairs.filter((q) => lockedPair(q) && !kept(q));
+    if (missing.length) {
+      const room = Math.max(0, FAQ_MAX - missing.length);
+      faq = [...faq.filter((f) => !lockedPair(f)).slice(0, room), ...missing];
+      skipped.push(`faq: kept ${missing.length} locked pair(s) word for word: ${missing.map((q) => q.question).join(" / ")}`);
+    }
+  }
   if (view.faq && faq.length) {
     const html = faq.map((q) => `<h3>${escapeHtml(q.question)}</h3>\n<p>${escapeHtml(q.answer)}</p>`).join("\n");
     replacements.push({ start: view.faq.start, end: view.faq.end, html: `\n${html}\n` });
