@@ -198,8 +198,13 @@ function parseTags(tags: string | undefined): string[] {
     .filter((tag) => tag.length > 0);
 }
 
-/** Map a raw Shopify article into the normalised `Article` UI type. */
-function toArticle(raw: RawArticle): Article {
+/**
+ * Map a raw Shopify article into the normalised `Article` UI type.
+ *
+ * SEO metafields are not part of the REST article JSON, so they default to ""
+ * here; callers that loaded them pass `meta`.
+ */
+function toArticle(raw: RawArticle, meta?: SeoMeta): Article {
   const publishedAt = raw.published_at ?? null;
   return {
     id: String(raw.id),
@@ -213,29 +218,13 @@ function toArticle(raw: RawArticle): Article {
     publishedAt,
     createdAt: raw.created_at ?? raw.updated_at ?? new Date().toISOString(),
     updatedAt: raw.updated_at ?? raw.created_at ?? new Date().toISOString(),
+    metaTitle: meta?.metaTitle ?? "",
+    metaDescription: meta?.metaDescription ?? "",
   };
 }
 
-/** Build the Shopify write payload (`{ article: {...} }`) from editor input. */
+/** Article columns shared by the create and update payloads. */
 function toWritePayload(input: ArticleInput): Record<string, unknown> {
-  const metafields = [] as Array<Record<string, unknown>>;
-  if (input.metaTitle !== undefined) {
-    metafields.push({
-      namespace: "global",
-      key: "title_tag",
-      value: input.metaTitle,
-      type: "single_line_text_field",
-    });
-  }
-  if (input.metaDescription !== undefined) {
-    metafields.push({
-      namespace: "global",
-      key: "description_tag",
-      value: input.metaDescription,
-      type: "single_line_text_field",
-    });
-  }
-
   return {
     title: input.title,
     body_html: input.bodyHtml,
@@ -243,8 +232,23 @@ function toWritePayload(input: ArticleInput): Record<string, unknown> {
     author: input.author,
     tags: input.tags.join(", "),
     published: input.visible,
-    ...(metafields.length > 0 ? { metafields } : {}),
   };
+}
+
+/** SEO metafields for a new article; blank fields are left unset. */
+function toCreateMetafields(
+  input: ArticleInput,
+): Array<Record<string, unknown>> {
+  return [
+    { key: META_TITLE_KEY, value: input.metaTitle },
+    { key: META_DESCRIPTION_KEY, value: input.metaDescription },
+  ]
+    .filter((field) => field.value)
+    .map((field) => ({
+      namespace: META_NAMESPACE,
+      ...field,
+      type: "single_line_text_field",
+    }));
 }
 
 // ---------------------------------------------------------------------------
@@ -338,6 +342,8 @@ const MOCK_ARTICLES: Article[] = [
     publishedAt: "2026-06-02T09:00:00Z",
     createdAt: "2026-06-02T09:00:00Z",
     updatedAt: "2026-06-28T14:20:00Z",
+    metaTitle: "Natural Baby & Pregnancy Skincare | INature UK",
+    metaDescription: "Gentle, natural skincare for pregnancy and baby.",
   },
   {
     id: "1002",
@@ -353,6 +359,8 @@ const MOCK_ARTICLES: Article[] = [
     publishedAt: "2026-06-15T09:00:00Z",
     createdAt: "2026-06-15T09:00:00Z",
     updatedAt: "2026-07-01T11:05:00Z",
+    metaTitle: "How to Use the INCIA SOS Stick",
+    metaDescription: "A step-by-step guide to the INCIA SOS Stick.",
   },
   {
     id: "1003",
@@ -368,6 +376,8 @@ const MOCK_ARTICLES: Article[] = [
     publishedAt: "2026-06-22T09:00:00Z",
     createdAt: "2026-06-22T09:00:00Z",
     updatedAt: "2026-07-05T16:40:00Z",
+    metaTitle: "",
+    metaDescription: "",
   },
   {
     id: "1004",
@@ -382,6 +392,8 @@ const MOCK_ARTICLES: Article[] = [
     publishedAt: null,
     createdAt: "2026-07-11T08:15:00Z",
     updatedAt: "2026-07-11T08:15:00Z",
+    metaTitle: "",
+    metaDescription: "",
   },
 ];
 
@@ -406,6 +418,8 @@ function mockFromInput(id: string, input: ArticleInput): Article {
     publishedAt: input.visible ? NOW : null,
     createdAt: NOW,
     updatedAt: NOW,
+    metaTitle: input.metaTitle ?? "",
+    metaDescription: input.metaDescription ?? "",
   };
 }
 
@@ -435,7 +449,7 @@ export async function listArticles(): Promise<Article[]> {
     "GET",
     `/blogs/${blogId}/articles.json?limit=${ARTICLE_PAGE_LIMIT}`,
   )) as { articles?: RawArticle[] };
-  return (data.articles ?? []).map(toArticle);
+  return (data.articles ?? []).map((raw) => toArticle(raw));
 }
 
 export async function getArticle(id: string): Promise<Article | null> {
@@ -457,17 +471,24 @@ export async function getArticle(id: string): Promise<Article | null> {
       publishedAt: null,
       createdAt: NOW,
       updatedAt: NOW,
+      metaTitle: "",
+      metaDescription: "",
     };
   }
 
   const blogId = await resolveBlogId(env);
   try {
-    const data = (await request(
-      env,
-      "GET",
-      `/blogs/${blogId}/articles/${id}.json`,
-    )) as { article?: RawArticle };
-    return data.article ? toArticle(data.article) : null;
+    // A failed metafield read fails the whole load on purpose: an editor that
+    // opened with the SEO fields blank would look like an article without any.
+    const [data, metafields] = await Promise.all([
+      request(env, "GET", `/blogs/${blogId}/articles/${id}.json`) as Promise<{
+        article?: RawArticle;
+      }>,
+      fetchSeoMetafields(env, `/articles/${id}`),
+    ]);
+    return data.article
+      ? toArticle(data.article, toSeoMeta(metafields))
+      : null;
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("Shopify 404")) {
       return null;
@@ -484,10 +505,17 @@ export async function createArticle(input: ArticleInput): Promise<Article> {
   }
 
   const blogId = await resolveBlogId(env);
+  const metafields = toCreateMetafields(input);
   const data = (await request(env, "POST", `/blogs/${blogId}/articles.json`, {
-    article: toWritePayload(input),
+    article: {
+      ...toWritePayload(input),
+      ...(metafields.length > 0 ? { metafields } : {}),
+    },
   })) as { article: RawArticle };
-  return toArticle(data.article);
+  return toArticle(data.article, {
+    metaTitle: input.metaTitle ?? "",
+    metaDescription: input.metaDescription ?? "",
+  });
 }
 
 export async function updateArticle(
@@ -502,13 +530,54 @@ export async function updateArticle(
 
   const blogId = await resolveBlogId(env);
   const numericId = Number(id);
+
+  // SEO first, article second: the article write is what can publish the post,
+  // so a failed SEO write must stop it from going live with the old tags.
+  const meta = await writeArticleSeo(env, id, input);
+
   const data = (await request(
     env,
     "PUT",
     `/blogs/${blogId}/articles/${id}.json`,
     { article: { id: numericId, ...toWritePayload(input) } },
   )) as { article: RawArticle };
-  return toArticle(data.article);
+  return toArticle(data.article, meta);
+}
+
+/**
+ * Bring an article's SEO metafields in line with the editor input and return
+ * the resulting values. A key the caller left out is not touched; a blank one
+ * is removed, since Shopify does not store empty metafield values. Unchanged
+ * values are skipped.
+ */
+async function writeArticleSeo(
+  env: ShopifyEnv,
+  id: string,
+  input: ArticleInput,
+): Promise<SeoMeta> {
+  const owner = `/articles/${id}`;
+  const existing = await fetchSeoMetafields(env, owner);
+  const current = toSeoMeta(existing);
+
+  const sync = async (key: string, stored: string, next?: string) => {
+    if (next === undefined || next === stored) return stored;
+    if (next !== "") {
+      await upsertSeoMetafield(env, owner, existing, key, next);
+    } else {
+      const match = existing.find((m) => m.key === key);
+      if (match) await request(env, "DELETE", `/metafields/${match.id}.json`);
+    }
+    return next;
+  };
+
+  return {
+    metaTitle: await sync(META_TITLE_KEY, current.metaTitle, input.metaTitle),
+    metaDescription: await sync(
+      META_DESCRIPTION_KEY,
+      current.metaDescription,
+      input.metaDescription,
+    ),
+  };
 }
 
 export async function deleteArticle(id: string): Promise<void> {
@@ -576,9 +645,9 @@ function toProductImage(raw: RawProductImage): ProductImage {
 
 /**
  * SEO metafields resolved out-of-band (from a separate metafields fetch or from
- * create input), merged onto the mapped product by `toProduct`.
+ * create input), merged onto the mapped record by `toProduct` / `toArticle`.
  */
-interface ProductMeta {
+interface SeoMeta {
   readonly metaTitle: string;
   readonly metaDescription: string;
 }
@@ -592,7 +661,7 @@ interface ProductMeta {
  * `metaDescription` default to "" here — callers that have them (getProduct,
  * createProduct) pass `meta` to fill them in.
  */
-function toProduct(raw: RawProduct, meta?: ProductMeta): Product {
+function toProduct(raw: RawProduct, meta?: SeoMeta): Product {
   const images = (raw.images ?? []).map(toProductImage);
   const firstVariant = raw.variants?.[0];
   return {
@@ -777,44 +846,44 @@ function mockProductFromCreate(id: string, input: ProductCreateInput): Product {
 }
 
 // ---------------------------------------------------------------------------
-// Products — SEO metafields (global.title_tag / global.description_tag)
+// SEO metafields (global.title_tag / global.description_tag)
 // ---------------------------------------------------------------------------
 
 const META_NAMESPACE = "global";
 const META_TITLE_KEY = "title_tag";
 const META_DESCRIPTION_KEY = "description_tag";
 
-/**
- * Fetch a product's SEO metafields and resolve title_tag / description_tag.
- * Returns "" for any tag that is absent. Never throws for the read itself
- * beyond the shared `request` error handling.
- */
-async function fetchProductMeta(
+/** Read the `global` metafields of `/products/{id}` or `/articles/{id}`. */
+async function fetchSeoMetafields(
   env: ShopifyEnv,
-  id: string,
-): Promise<ProductMeta> {
+  owner: string,
+): Promise<RawMetafield[]> {
   const data = (await request(
     env,
     "GET",
-    `/products/${id}/metafields.json?namespace=${META_NAMESPACE}`,
+    `${owner}/metafields.json?namespace=${META_NAMESPACE}`,
   )) as { metafields?: RawMetafield[] };
-  const metafields = data.metafields ?? [];
-  const title = metafields.find((m) => m.key === META_TITLE_KEY);
-  const description = metafields.find((m) => m.key === META_DESCRIPTION_KEY);
+  return data.metafields ?? [];
+}
+
+/** Resolve title_tag / description_tag, "" for any tag that is absent. */
+function toSeoMeta(metafields: RawMetafield[]): SeoMeta {
+  const valueOf = (key: string) =>
+    metafields.find((m) => m.key === key)?.value ?? "";
   return {
-    metaTitle: title?.value ?? "",
-    metaDescription: description?.value ?? "",
+    metaTitle: valueOf(META_TITLE_KEY),
+    metaDescription: valueOf(META_DESCRIPTION_KEY),
   };
 }
 
 /**
- * Upsert one global SEO metafield on a product: PUT by id when it already
- * exists, otherwise POST a new one. Callers pre-fetch the existing metafields
- * to avoid a round-trip per key.
+ * Upsert one global SEO metafield on a product or article: PUT by id when it
+ * already exists, otherwise POST a new one. Callers pre-fetch the existing
+ * metafields to avoid a round-trip per key.
  */
-async function upsertProductMetafield(
+async function upsertSeoMetafield(
   env: ShopifyEnv,
-  productId: string,
+  owner: string,
   existing: RawMetafield[],
   key: string,
   value: string,
@@ -822,12 +891,6 @@ async function upsertProductMetafield(
   const match = existing.find(
     (m) => m.namespace === META_NAMESPACE && m.key === key,
   );
-  const metafield: Record<string, unknown> = {
-    namespace: META_NAMESPACE,
-    key,
-    value,
-    type: "single_line_text_field",
-  };
   if (match !== undefined) {
     // On update send only { id, value }: namespace/key are immutable and
     // asserting `type` risks a 422 if the stored metafield uses a different
@@ -836,8 +899,13 @@ async function upsertProductMetafield(
       metafield: { id: match.id, value },
     });
   } else {
-    await request(env, "POST", `/products/${productId}/metafields.json`, {
-      metafield,
+    await request(env, "POST", `${owner}/metafields.json`, {
+      metafield: {
+        namespace: META_NAMESPACE,
+        key,
+        value,
+        type: "single_line_text_field",
+      },
     });
   }
 }
@@ -874,7 +942,7 @@ export async function getProduct(id: string): Promise<Product | null> {
       product?: RawProduct;
     };
     if (!data.product) return null;
-    const meta = await fetchProductMeta(env, id);
+    const meta = toSeoMeta(await fetchSeoMetafields(env, `/products/${id}`));
     return toProduct(data.product, meta);
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("Shopify 404")) {
@@ -979,25 +1047,21 @@ export async function updateProduct(
 
   // 3. SEO metafields — upsert only the keys the caller provided.
   if (input.metaTitle !== undefined || input.metaDescription !== undefined) {
-    const metaData = (await request(
-      env,
-      "GET",
-      `/products/${id}/metafields.json?namespace=${META_NAMESPACE}`,
-    )) as { metafields?: RawMetafield[] };
-    const existing = metaData.metafields ?? [];
+    const owner = `/products/${id}`;
+    const existing = await fetchSeoMetafields(env, owner);
     if (input.metaTitle !== undefined) {
-      await upsertProductMetafield(
+      await upsertSeoMetafield(
         env,
-        id,
+        owner,
         existing,
         META_TITLE_KEY,
         input.metaTitle,
       );
     }
     if (input.metaDescription !== undefined) {
-      await upsertProductMetafield(
+      await upsertSeoMetafield(
         env,
-        id,
+        owner,
         existing,
         META_DESCRIPTION_KEY,
         input.metaDescription,

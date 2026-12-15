@@ -27,6 +27,10 @@ export interface Article {
   createdAt: string;
   /** ISO timestamp string of the last update. */
   updatedAt: string;
+  /** SEO title tag (Shopify metafield global.title_tag), "" when unset/unloaded. */
+  metaTitle: string;
+  /** SEO meta description (Shopify metafield global.description_tag), "" when unset/unloaded. */
+  metaDescription: string;
 }
 
 /**
@@ -41,9 +45,12 @@ export interface ArticleInput {
   author: string;
   tags: string[];
   visible: boolean;
-  /** Optional SEO title tag (Shopify metafield global.title_tag). */
+  /**
+   * SEO title tag (Shopify metafield global.title_tag). On update, omitting it
+   * leaves the stored value alone and "" removes it.
+   */
   metaTitle?: string;
-  /** Optional SEO meta description (Shopify metafield global.description_tag). */
+  /** SEO meta description (global.description_tag). Same rules as `metaTitle`. */
   metaDescription?: string;
 }
 

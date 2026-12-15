@@ -41,8 +41,8 @@ function initialState(initial?: Article): FormState {
     title: initial?.title ?? "",
     bodyHtml: initial?.bodyHtml ?? "",
     summaryHtml: initial?.summaryHtml ?? "",
-    metaTitle: "",
-    metaDescription: "",
+    metaTitle: initial?.metaTitle ?? "",
+    metaDescription: initial?.metaDescription ?? "",
     tags: initial ? initial.tags.join(", ") : "",
     visible: initial?.visible ?? false,
     author: initial?.author ?? DEFAULT_AUTHOR,
@@ -64,8 +64,6 @@ function parseTags(raw: string): string[] {
 }
 
 function buildInput(state: FormState, visible: boolean): ArticleInput {
-  const metaTitle = state.metaTitle.trim();
-  const metaDescription = state.metaDescription.trim();
   return {
     title: state.title.trim(),
     bodyHtml: state.bodyHtml,
@@ -73,8 +71,8 @@ function buildInput(state: FormState, visible: boolean): ArticleInput {
     author: state.author.trim() || DEFAULT_AUTHOR,
     tags: parseTags(state.tags),
     visible,
-    ...(metaTitle.length > 0 ? { metaTitle } : {}),
-    ...(metaDescription.length > 0 ? { metaDescription } : {}),
+    metaTitle: state.metaTitle.trim(),
+    metaDescription: state.metaDescription.trim(),
   };
 }
 
