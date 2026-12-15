@@ -470,6 +470,25 @@ body {
   color: var(--color-muted);
   font-style: italic;
 }
+.rte-preserved {
+  border: 1px dashed var(--color-line);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  cursor: grab;
+}
+.rte-preserved.ProseMirror-selectednode {
+  border: 1px solid var(--color-terracotta-dark);
+}
+.rte-preserved-label {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+.rte-preserved img {
+  max-width: 100%;
+  height: auto;
+}
 .rte-content code {
   background: var(--color-sand);
   border-radius: 0.25rem;

@@ -11,12 +11,21 @@
  *
  * The value is always an HTML string. `onChange` fires with the current HTML
  * from whichever mode is active; switching modes re-syncs the other view.
+ *
+ * Images, product boxes and other markup TipTap has no node for go through the
+ * visual editor as locked blocks; see `preserved-block.ts`.
  */
 
 import { useCallback, useEffect, useState } from "react";
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
+import {
+  HeadingId,
+  PreservedBlock,
+  fromEditorHtml,
+  toEditorHtml,
+} from "@/components/preserved-block";
 
 interface RichTextEditorProps {
   value: string;
@@ -170,25 +179,26 @@ export default function RichTextEditor({
   onChange,
 }: RichTextEditorProps) {
   const [mode, setMode] = useState<Mode>("wysiwyg");
+  const [initialContent] = useState(() => toEditorHtml(value));
 
   const editor = useEditor({
     // Required for Next.js SSR: rendering during SSR would cause a hydration
     // mismatch, so defer the first render to the client.
     immediatelyRender: false,
     extensions: [
-      // StarterKit ships its own Link; disable it and use the explicit
-      // extension so external links get safe rel/target attributes.
+      // StarterKit ships its own Link; disable it and configure the explicit
+      // extension. Its defaults add nofollow and target=_blank to every link,
+      // the shop's own included, so they are off; a link's own values are kept.
       StarterKit.configure({ link: false }),
       Link.configure({
         openOnClick: false,
         autolink: true,
-        HTMLAttributes: {
-          rel: "noopener noreferrer nofollow",
-          target: "_blank",
-        },
+        HTMLAttributes: { rel: null, target: null },
       }),
+      PreservedBlock,
+      HeadingId,
     ],
-    content: value,
+    content: initialContent,
     editorProps: {
       attributes: {
         // `rte-content` is styled in globals.css (no typography plugin needed).
@@ -196,7 +206,7 @@ export default function RichTextEditor({
       },
     },
     onUpdate: ({ editor: current }) => {
-      onChange(current.getHTML());
+      onChange(fromEditorHtml(current.getHTML()));
     },
   });
 
@@ -205,9 +215,9 @@ export default function RichTextEditor({
   useEffect(() => {
     if (!editor) return;
     if (mode !== "wysiwyg") return;
-    if (editor.getHTML() === value) return;
+    if (fromEditorHtml(editor.getHTML()) === value) return;
     // `false` = don't emit an update (avoids a feedback loop with onChange).
-    editor.commands.setContent(value, { emitUpdate: false });
+    editor.commands.setContent(toEditorHtml(value), { emitUpdate: false });
   }, [editor, value, mode]);
 
   const switchMode = useCallback((next: Mode) => {
