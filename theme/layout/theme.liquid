@@ -97,9 +97,14 @@
       endcomment
       assign meta_desc = meta_desc | strip_html | replace: '&amp;', '&' | replace: '&amp;', '&' | replace: '&amp;', '&' | replace: '&#39;', "'" | replace: '&quot;', '"' | replace: '&nbsp;', ' '
       comment
-        SERP backstop: word-safe cap (~150 chars) so an over-long admin page_description does not cut mid-word.
+        SERP backstop for auto-generated page_description only. Hand-written
+        descriptions run 140-160 chars, and a flat 26-word cap was cutting the
+        ones made of short words, so the cap applies past 165 chars.
       endcomment
-      assign meta_desc = meta_desc | strip | truncatewords: 26, '…'
+      assign meta_desc = meta_desc | strip
+      if meta_desc.size > 165
+        assign meta_desc = meta_desc | truncatewords: 26, '…'
+      endif
 
       assign meta_title = page_title | default: shop.name | replace: '&amp;', '&' | replace: '&amp;', '&' | replace: '&amp;', '&' | replace: '&#39;', "'"
       comment

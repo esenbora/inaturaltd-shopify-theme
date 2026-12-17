@@ -1,23 +1,14 @@
 {%- comment -%}
   Review reward page.
 
-  Two deliberately separate asks, because the platforms have opposite rules.
-
   On-site (Judge.me) reviews carry a reward. Under the DMCC Act the CMA allows
   that as long as the incentive is disclosed and the review reflects a genuine
   experience, so the offer is stated plainly and is not conditional on a good
-  rating.
+  rating. Judge.me reviews arrive with the reviewer's email, so the codes can be
+  sent without the customer doing anything.
 
-  Trustpilot reviews carry NO reward. Trustpilot's guidelines for businesses
-  prohibit incentives outright, naming "discounts, promo codes, prize draw
-  entries, refunds, freebies", so attaching the code to a Trustpilot review would
-  risk the reviews being removed and a consumer alert on the profile. Saying why
-  out loud costs nothing and reads as honest.
-
-  This also removes the practical problem that Trustpilot reviewers are anonymous
-  to the shop: there is nothing for them to claim, so nobody needs identifying.
-  Judge.me reviews arrive with the reviewer's email, so those codes can be sent
-  without the customer doing anything.
+  Third-party review platforms are left out on purpose: most of them forbid
+  incentives, and one asked for its name to be removed from this theme.
 {%- endcomment -%}
 
 <section class="wrap" style="padding-block: var(--section-y); max-width: 760px;">
@@ -45,15 +36,6 @@
     <p class="muted" style="font-size: var(--fs-xs); margin-top: var(--space-5);">{{ section.settings.terms }}</p>
   </div>
 
-  <div style="border: 1px solid var(--border); border-radius: 12px; padding: var(--space-6); margin-top: var(--space-5);">
-    <h2 style="margin-top: 0;">{{ section.settings.trustpilot_heading }}</h2>
-    <p>{{ section.settings.trustpilot_body }}</p>
-
-    {%- if section.settings.trustpilot_url != blank -%}
-      <a class="btn btn-primary" style="margin-top: var(--space-5);" href="{{ section.settings.trustpilot_url }}" target="_blank" rel="noopener nofollow">{{ section.settings.trustpilot_cta_label }}</a>
-    {%- endif -%}
-  </div>
-
   {%- if section.settings.help_text != blank -%}
     <p class="muted" style="font-size: var(--fs-sm); margin-top: var(--space-6);">{{ section.settings.help_text }}</p>
   {%- endif -%}
@@ -76,12 +58,6 @@
     { "type": "text", "id": "onsite_cta_label", "label": "Button label", "default": "Find your product" },
     { "type": "url", "id": "onsite_cta_url", "label": "Button link" },
     { "type": "textarea", "id": "terms", "label": "Terms", "default": "The code gives you 30% off one order of £30 or more. One code per customer. Gift sets are excluded, and your rating will not affect whether you receive the discount." },
-
-    { "type": "header", "content": "Trustpilot (not rewarded)" },
-    { "type": "text", "id": "trustpilot_heading", "label": "Heading", "default": "Or tell people how we did as a shop" },
-    { "type": "textarea", "id": "trustpilot_body", "label": "Body", "default": "If you would rather review the shop than a product, Trustpilot is the place. There is no code for these ones. Trustpilot does not allow businesses to offer anything in return for a review, and we would rather follow that rule than bend it. We would still be grateful for a line." },
-    { "type": "text", "id": "trustpilot_cta_label", "label": "Button label", "default": "Review us on Trustpilot" },
-    { "type": "url", "id": "trustpilot_url", "label": "Trustpilot link" },
 
     { "type": "header", "content": "Footer" },
     { "type": "textarea", "id": "help_text", "label": "Help text", "default": "Left a review but no code arrived? Email info@inatureltd.com and we will sort it out." }

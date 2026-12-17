@@ -59,6 +59,16 @@
         "cta_url": "/collections/bundles-sets"
       }
     },
+    "new_mums": {
+      "type": "featured-collection",
+      "settings": {
+        "eyebrow": "New Mums",
+        "heading": "Natural gifts for new mums.",
+        "collection": "natural-gifts-for-new-mums",
+        "cta_label": "Shop gifts for new mums",
+        "cta_url": "/collections/natural-gifts-for-new-mums"
+      }
+    },
     "ingredients": {
       "type": "ingredients",
       "settings": {
@@ -123,6 +133,7 @@
     "featured",
     "values",
     "bundles",
+    "new_mums",
     "ingredients",
     "quality_marks",
     "testimonials",
